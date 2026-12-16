@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#123fce">
+    <meta name="description" content="A responsive customer account dashboard for Ghana Investment Trust Bank.">
+    <title>Sign in · Ghana Investment Trust Bank</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <div class="session-loading" id="sessionLoading" role="status" aria-label="Checking your account session">
+      <div class="session-preloader" aria-hidden="true">
+        <div class="session-preloader-mark">
+          <span class="session-preloader-ring"></span>
+          <span class="session-preloader-core"><svg viewBox="0 0 64 72"><path d="M32 3 6 15v20c0 17 11 28 26 34 15-6 26-17 26-34V15L32 3Zm0 10 17 8v14c0 12-6 20-17 25V13Z" fill="currentColor"/><path d="M15 22h17v37C21 54 15 46 15 35V22Z" fill="#1763d1"/></svg></span>
+        </div>
+        <div class="session-preloader-wordmark"><strong>GITB</strong><span>GHANA INVESTMENT TRUST BANK</span></div>
+        <span class="session-preloader-progress"><span></span></span>
+      </div>
+    </div>
+    <section class="auth-shell" id="authScreen" aria-label="Online banking sign in" hidden>
+      <div class="auth-card">
+        <header class="auth-header">
+          <div class="auth-emblem"><svg viewBox="0 0 64 72" aria-hidden="true"><path d="M32 3 6 15v20c0 17 11 28 26 34 15-6 26-17 26-34V15L32 3Zm0 10 17 8v14c0 12-6 20-17 25V13Z" fill="currentColor"/><path d="M15 22h17v37C21 54 15 46 15 35V22Z" fill="#1763d1"/></svg></div>
+          <h1>Ghana Investment Trust Bank</h1>
+          <p>Online Banking</p>
+        </header>
+        <div class="auth-body">
+          <div class="auth-alert" id="authAlert" role="alert" hidden></div>
+          <form class="auth-form" id="loginForm">
+            <label class="auth-field"><span>Email address or account number</span><div class="auth-input-wrap"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><input name="identity" type="text" placeholder="Enter your email or account number" autocomplete="username" required autofocus></div></label>
+            <label class="auth-field"><span>Password</span><div class="auth-input-wrap"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg><input id="loginPassword" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required><button class="password-visibility" type="button" data-toggle-password="loginPassword" aria-label="Show password"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></label>
+            <button class="auth-submit" type="submit"><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5m5 5H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg>Sign in</button>
+            <button class="auth-text-button forgot-link" type="button" data-auth-view="reset">Forgot password?</button>
+            <p class="auth-switch">New to GITB? <button type="button" data-auth-view="register">Create an account</button></p>
+          </form>
+
+          <form class="auth-form" id="registerForm" hidden>
+            <h2>Create your account</h2>
+            <p class="auth-intro">Tell us a little about yourself to set up your account.</p>
+            <div class="auth-form-grid">
+              <label class="auth-field"><span>First name</span><div class="auth-input-wrap"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><input name="firstName" type="text" placeholder="First name" autocomplete="given-name" minlength="2" maxlength="50" required></div></label>
+              <label class="auth-field"><span>Last name</span><div class="auth-input-wrap"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><input name="lastName" type="text" placeholder="Last name" autocomplete="family-name" minlength="2" maxlength="50" required></div></label>
+            </div>
+            <label class="auth-field"><span>Email address</span><div class="auth-input-wrap"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><input name="email" type="email" placeholder="you@example.com" autocomplete="email" maxlength="254" required></div></label>
+            <div class="auth-form-grid">
+              <label class="auth-field"><span>Phone number</span><div class="auth-input-wrap"><svg viewBox="0 0 24 24"><path d="M7 3H4a1 1 0 0 0-1 1 17 17 0 0 0 17 17 1 1 0 0 0 1-1v-3l-5-2-2 2a14 14 0 0 1-8-8l2-2-1-4Z"/></svg><input name="phone" type="tel" placeholder="+233 20 000 0000" autocomplete="tel" required></div></label>
+              <label class="auth-field"><span>Country</span><div class="auth-input-wrap country-input"><svg viewBox="0 0 24 24"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><select name="country" autocomplete="country-name" required><option value="Ghana" selected>Ghana</option><option value="Nigeria">Nigeria</option><option value="United States">United States</option><option value="United Kingdom">United Kingdom</option><option value="Other">Other</option></select></div></label>
+            </div>
+            <label class="auth-field"><span>Password</span><div class="auth-input-wrap"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg><input id="registerPassword" name="password" type="password" placeholder="At least 8 characters" autocomplete="new-password" minlength="8" maxlength="72" required><button class="password-visibility" type="button" data-toggle-password="registerPassword" aria-label="Show password"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></label>
+            <label class="auth-field"><span>Confirm password</span><div class="auth-input-wrap"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg><input name="confirmPassword" type="password" placeholder="Re-enter your password" autocomplete="new-password" minlength="8" maxlength="72" required></div></label>
+            <label class="auth-consent"><input name="localConsent" type="checkbox" required><span>I understand this app stores my account information, but submitted financial requests do not move money.</span></label>
+            <button class="auth-submit" type="submit"><svg viewBox="0 0 24 24"><path d="M12 5v14m-7-7h14"/></svg>Create account</button>
+            <p class="auth-switch">Already registered? <button type="button" data-auth-view="login">Sign in</button></p>
+            <p class="auth-privacy-note">For your safety, we do not ask for ID numbers, card details, or financial credentials.</p>
+          </form>
+
+          <section class="auth-form reset-form" id="resetView" hidden>
+            <h2>Reset your password</h2>
+            <p class="auth-intro">We’ll email a single-use reset code to the address on your account.</p>
+            <form class="auth-form" id="passwordResetRequestForm">
+              <label class="auth-field"><span>Email address</span><div class="auth-input-wrap"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><input name="email" type="email" placeholder="you@example.com" autocomplete="email" maxlength="254" required></div></label>
+              <button class="auth-submit" type="submit">Send reset code</button>
+            </form>
+            <p class="reset-feedback" id="passwordResetFeedback" role="status" aria-live="polite" hidden></p>
+            <form class="auth-form" id="passwordResetConfirmForm" hidden>
+              <input name="email" type="hidden">
+              <label class="auth-field"><span>Reset code</span><div class="auth-input-wrap"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h10M7 9h.01M7 15h.01"/></svg><input name="token" type="text" inputmode="text" autocomplete="one-time-code" minlength="64" maxlength="64" pattern="[A-Fa-f0-9]{64}" placeholder="Paste the 64-character code" required></div></label>
+              <label class="auth-field"><span>New password</span><div class="auth-input-wrap"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg><input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="72" placeholder="At least 8 characters" required></div></label>
+              <label class="auth-field"><span>Confirm new password</span><div class="auth-input-wrap"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg><input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="72" placeholder="Re-enter your new password" required></div></label>
+              <button class="auth-submit" type="submit">Reset password</button>
+            </form>
+            <button class="auth-submit" type="button" data-auth-view="login">Back to sign in</button>
+          </section>
+          <p class="auth-local-note"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg>Protect your account with a unique password. Never reuse a password from another service.</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="app-shell" id="appShell" aria-busy="true" inert hidden>
+      <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+        <a class="brand" href="#" data-page="dashboard" aria-label="Ghana Investment Trust Bank dashboard">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none"><path d="M5 12.5 16 6l11 6.5M7.5 13v11m5.7-11v11m5.6-11v11m5.7-11v11M5 26h22M4 13h24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <span class="brand-copy"><strong>GITB</strong><small>Ghana Investment<br>Trust Bank</small></span>
+        </a>
+
+        <div class="sidebar-label">WORKSPACE</div>
+        <nav class="nav-list" aria-label="Workspace">
+          <button class="nav-item active" data-page="dashboard"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1V10Z"/></svg><span>Dashboard</span></button>
+          <button class="nav-item" data-page="transactions"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="7" cy="6" r="1"/><circle cx="7" cy="12" r="1"/><circle cx="7" cy="18" r="1"/></svg><span>Transactions</span></button>
+          <button class="nav-item" data-page="transfer"><svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/></svg><span>Transfer</span></button>
+          <button class="nav-item" data-page="bills"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5M8 13h8m-8 4h8"/></svg><span>Pay bills</span></button>
+          <button class="nav-item" data-page="loans"><svg viewBox="0 0 24 24"><path d="M12 3v18m6-14H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H5"/></svg><span>Loans</span></button>
+          <button class="nav-item" data-page="deposit"><svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/><path d="M5 21h14"/></svg><span>Deposit</span></button>
+          <button class="nav-item" data-page="cards"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-14 5h4"/></svg><span>Cards</span></button>
+        </nav>
+
+        <div class="sidebar-label account-label">ACCOUNT</div>
+        <nav class="nav-list" aria-label="Account">
+          <button class="nav-item" data-page="notifications"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4"/></svg><span>Notifications</span></button>
+          <button class="nav-item" data-page="support"><svg viewBox="0 0 24 24"><path d="M4 13v-2a8 8 0 0 1 16 0v2m-16 0v4h4v-6H4m16 2v4h-4v-6h4m-4 8h-4"/></svg><span>Contact support</span></button>
+          <button class="nav-item" data-page="tickets"><svg viewBox="0 0 24 24"><path d="M4 5h16v4a3 3 0 0 0 0 6v4H4v-4a3 3 0 0 0 0-6V5Z"/><path d="M13 8v2m0 4v2"/></svg><span>My tickets</span></button>
+          <button class="nav-item" data-page="requests"><svg viewBox="0 0 24 24"><path d="M6 3h12a2 2 0 0 1 2 2v14H4V5a2 2 0 0 1 2-2Z"/><path d="M8 8h8M8 12h8m-8 4h5"/></svg><span>My requests</span></button>
+          <button class="nav-item" data-page="profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Profile</span></button>
+          <button class="nav-item" data-page="security"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></svg><span>Change password</span></button>
+          <button class="nav-item" id="adminSetupNavItem" data-page="admin-setup" hidden><svg viewBox="0 0 24 24"><path d="M12 3 4 7v5c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7l-8-4Z"/><path d="m9 12 2 2 4-4"/></svg><span>Activate administrator</span></button>
+          <button class="nav-item" id="adminNavItem" data-page="admin" hidden><svg viewBox="0 0 24 24"><path d="M4 20h16M6 17V9m4 8V5m4 12v-6m4 6V7"/></svg><span>Master control</span></button>
+        </nav>
+
+        <div class="sidebar-bottom">
+          <div class="help-card"><span class="help-icon"><svg viewBox="0 0 24 24"><path d="M12 18h.01M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 5m8-3a8 8 0 1 1-2.34-5.66A8 8 0 0 1 19.9 12Z"/></svg></span><strong>Need a hand?</strong><span>Create a support ticket.</span><button data-page="support">Create ticket <span aria-hidden="true">→</span></button></div>
+          <button class="nav-item signout" data-page="signout"><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5m5 5H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg><span>Sign out</span></button>
+          <div class="sidebar-foot">© 2026 Ghana Investment Trust Bank</div>
+        </div>
+      </aside>
+
+      <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+      <div class="main-column">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button class="icon-button mobile-menu" id="menuToggle" aria-label="Open navigation menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+            <div class="breadcrumb"><span>Workspace</span><span class="breadcrumb-slash">/</span><strong id="currentPageLabel">Dashboard</strong></div>
+          </div>
+          <div class="topbar-actions">
+            <label class="currency-picker"><span class="sr-only">Display currency</span><select id="displayCurrency" aria-label="Display currency"><option value="USD">USD $</option><option value="GHS">GHS ₵</option></select></label>
+            <span class="secure-label"><span></span> Account session</span>
+            <div class="popover-wrap">
+              <button class="icon-button notification-button" id="notificationToggle" aria-label="Notifications" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4"/></svg><span class="notification-count" id="notificationCount" hidden></span></button>
+              <div class="popover notification-popover" id="notificationPopover" hidden>
+                <div class="popover-heading"><strong>Notifications</strong><span id="notificationUnreadLabel">Loading…</span></div>
+                <div id="notificationPreview" aria-live="polite"><div class="module-empty">Loading notifications…</div></div>
+                <button class="popover-link" data-page="notifications">View all notifications</button>
+              </div>
+            </div>
+            <div class="popover-wrap">
+              <button class="profile-trigger" id="profileToggle" aria-expanded="false">
+                <span class="avatar avatar-small" id="headerAvatar"></span><span class="profile-trigger-copy"><strong id="headerName">Member</strong><small id="headerAccountType">Personal account</small></span><svg viewBox="0 0 24 24" class="chevron"><path d="m7 10 5 5 5-5"/></svg>
+              </button>
+              <div class="popover profile-popover" id="profilePopover" hidden>
+                <div class="profile-popover-intro"><span class="avatar avatar-small" id="popoverAvatar"></span><span><strong id="popoverName">Member</strong><small id="popoverAccountType">Personal account · Acct •••• ----</small></span></div>
+                <button class="popover-link" data-page="profile">My profile</button>
+                <button class="popover-link" data-page="security">Security settings</button>
+                <button class="popover-link" data-page="signout">Sign out</button>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <main class="content" id="mainContent">
+          <section class="page-view" id="dashboardView">
+            <div class="page-heading">
+              <div><p class="eyebrow" id="todayLabel"></p><h1><span id="greetingPrefix">Good morning</span>, <span id="greetingName"></span> <span class="wave" aria-hidden="true">✦</span></h1><p class="page-subtitle">Here’s what’s happening with your account today.</p></div>
+              <div class="button button-outline date-button" aria-label="Current month"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg><span></span></div>
+            </div>
+
+            <div class="stats-grid">
+              <article class="stat-card balance-card">
+                <div class="stat-top"><span class="stat-label">Total balance</span><span class="stat-icon blue-tint"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-5 5h2"/></svg></span></div>
+                <div class="balance-value"><span id="balanceAmount">$0.00</span><button id="balanceToggle" class="visibility-button" aria-label="Hide balance"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+                <div class="stat-foot"><span class="account-number">Account <strong id="accountNumber">—</strong></span><span class="account-status"><i></i> Active</span></div>
+              </article>
+              <article class="stat-card">
+                <div class="stat-top"><span class="stat-label">Money in <span class="period">· this month</span></span><span class="stat-icon green-tint"><svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></span></div>
+                <div class="stat-value" id="moneyInAmount">$0.00</div>
+                <div class="stat-foot"><span class="stat-note">Total incoming funds</span><span class="trend neutral">— 0%</span></div>
+              </article>
+              <article class="stat-card">
+                <div class="stat-top"><span class="stat-label">Money out <span class="period">· this month</span></span><span class="stat-icon coral-tint"><svg viewBox="0 0 24 24"><path d="M12 5v14m6-6-6 6-6-6"/></svg></span></div>
+                <div class="stat-value" id="moneyOutAmount">$0.00</div>
+                <div class="stat-foot"><span class="stat-note">Total outgoing funds</span><span class="trend neutral">— 0%</span></div>
+              </article>
+              <article class="stat-card login-card">
+                <div class="stat-top"><span class="stat-label">Last login</span><span class="stat-icon violet-tint"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span></div>
+                <div class="login-value" id="lastLoginValue">—</div>
+                <div class="stat-foot"><span class="stat-note">Member since <span id="memberSinceValue">—</span></span><span class="login-status"><i></i> Signed in</span></div>
+              </article>
+            </div>
+
+            <div class="dashboard-grid">
+              <div class="dashboard-primary">
+                <article class="welcome-card">
+                  <div class="welcome-copy"><span class="welcome-chip"><span></span> YOUR ACCOUNT IS READY</span><h2>Make your money<br>move with you.</h2><p>Save transfer and deposit requests. They stay pending; no real funds are connected.</p><div class="welcome-actions"><button class="button button-white" data-page="transfer"><svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/></svg>Send money</button><button class="button button-glass" data-page="deposit"><svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>Deposit funds</button></div></div>
+                  <div class="welcome-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="art-card"><div class="art-card-top"><span class="art-chip"></span><span>GITB</span></div><div class="art-card-number">ACCOUNT</div><div class="art-card-bottom"><span>ACCOUNT OVERVIEW</span><span class="art-mark">✳</span></div></div><span class="art-spark spark-one">✦</span><span class="art-spark spark-two">✧</span></div>
+                </article>
+
+                <article class="panel transactions-panel">
+                  <div class="panel-heading"><div><h2>Recent transactions</h2><p>Your latest account activity</p></div><button class="text-button" data-page="transactions">View all <span aria-hidden="true">→</span></button></div>
+                  <div class="transaction-table-wrap"><table class="transaction-table"><thead><tr><th>TRANSACTION</th><th>DATE</th><th>STATUS</th><th class="amount-col">AMOUNT</th></tr></thead><tbody id="recentTransactions"><tr class="empty-transaction"><td colspan="4"><span class="empty-mark">✓</span> No transactions yet.</td></tr></tbody></table></div>
+                </article>
+              </div>
+
+              <aside class="dashboard-aside">
+                <article class="panel account-panel">
+                  <div class="customer-intro"><div class="avatar avatar-large" id="customerAvatar"></div><div><h2 id="customerName">Member</h2><span>Customer ID <strong id="customerId">—</strong></span></div><span class="verified-badge" title="Local account"><svg viewBox="0 0 24 24"><path d="m7 12 3 3 7-7"/><circle cx="12" cy="12" r="9"/></svg></span></div>
+                  <div class="customer-actions"><button class="button button-primary full-button" data-page="transfer"><svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/></svg>Send money</button><button class="button button-outline full-button" data-page="deposit"><svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>Deposit funds</button></div>
+                  <div class="account-shortcuts">
+                    <button class="shortcut-row" data-page="profile"><span class="shortcut-icon blue-tint"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span><strong>My profile</strong><small>Update personal information</small></span><svg class="shortcut-arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+                    <button class="shortcut-row" data-page="security"><span class="shortcut-icon yellow-tint"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/></svg></span><span><strong>Security</strong><small>Manage your password</small></span><svg class="shortcut-arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+                    <button class="shortcut-row" data-page="notifications"><span class="shortcut-icon green-tint"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4"/></svg></span><span><strong>Notifications</strong><small>View account updates</small></span><svg class="shortcut-arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+                  </div>
+                </article>
+
+                <article class="panel quick-panel"><div class="panel-heading compact-heading"><div><h2>Quick actions</h2><p>What would you like to do?</p></div><span class="quick-spark">✦</span></div><div class="quick-grid">
+                  <button class="quick-action" data-page="transfer"><span class="quick-icon blue-tint"><svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4 20-7Z"/></svg></span><strong>Transfer</strong></button>
+                  <button class="quick-action" data-page="deposit"><span class="quick-icon green-tint"><svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></span><strong>Deposit</strong></button>
+                  <button class="quick-action" data-page="bills"><span class="quick-icon yellow-tint"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5M8 13h8"/></svg></span><strong>Pay a bill</strong></button>
+                  <button class="quick-action" data-page="support"><span class="quick-icon lilac-tint"><svg viewBox="0 0 24 24"><path d="M4 13v-2a8 8 0 0 1 16 0v2m-16 0v4h4v-6H4m16 2v4h-4v-6h4"/></svg></span><strong>Get support</strong></button>
+                </div></article>
+                <article class="panel converter-panel">
+                  <div class="panel-heading compact-heading"><div><h2>Currency converter</h2><p>USD/GHS reference rate</p></div><span class="converter-mark">↔</span></div>
+                  <div class="converter-fields">
+                    <label class="converter-field"><span>From</span><select id="converterFromCurrency"><option value="USD">USD · US dollar</option><option value="GHS">GHS · Ghana cedi</option></select><input id="converterAmount" type="number" min="0" step="0.01" value="100" inputmode="decimal" aria-label="Amount to convert"></label>
+                    <button class="converter-swap" id="swapCurrencies" type="button" aria-label="Swap currencies">⇅</button>
+                    <label class="converter-field"><span>Convert to</span><select id="converterToCurrency"><option value="GHS">GHS · Ghana cedi</option><option value="USD">USD · US dollar</option></select><output id="converterResult" for="converterAmount">—</output></label>
+                  </div>
+                  <p class="converter-rate" id="converterRate">Loading USD/GHS reference rate…</p>
+                  <p class="converter-attribution">Rates from <a href="https://frankfurter.dev/" target="_blank" rel="noopener noreferrer">Frankfurter</a>. Reference rates only; not transaction prices.</p>
+                </article>
+                <p class="account-disclosure"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg> Customer requests stay pending. Administrator ledger entries only update app balances; no real money moves.</p>
+              </aside>
+            </div>
+          </section>
+
+          <section class="page-view profile-view" id="profileView" hidden>
+            <div class="page-heading"><div><p class="eyebrow">ACCOUNT SETTINGS</p><h1>My profile</h1><p class="page-subtitle">Manage your personal information and account details.</p></div><button class="button button-outline back-dashboard" data-page="dashboard"><svg viewBox="0 0 24 24"><path d="m12 19-7-7 7-7m-7 7h14"/></svg>Back to dashboard</button></div>
+            <div class="profile-stat-grid">
+              <article class="profile-stat"><span class="profile-stat-icon blue-tint"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg></span><div><span>ACCOUNT BALANCE</span><strong id="profileBalance">$0.00</strong><small>Acct •••• <span id="profileAccountLastFour">----</span></small></div></article>
+              <article class="profile-stat"><span class="profile-stat-icon lilac-tint"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></span><div><span>MEMBER SINCE</span><strong id="profileMemberSince">—</strong><small id="profileCreatedAt">—</small></div></article>
+              <article class="profile-stat"><span class="profile-stat-icon green-tint"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><div><span>LAST LOGIN</span><strong id="profileLastLogin">—</strong><small id="profileSessionInfo">Local session</small></div></article>
+              <article class="profile-stat"><span class="profile-stat-icon yellow-tint"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8-8 2 2-8 8m2-2 2 2m-4 0 2 2"/></svg></span><div><span>PASSWORD CHANGED</span><strong id="profilePasswordChanged">—</strong><small>Last password update</small></div></article>
+            </div>
+            <article class="panel profile-form-panel"><div class="panel-heading"><div><h2>Personal information</h2><p>Keep your account details accurate and up to date.</p></div><span class="edit-badge"><svg viewBox="0 0 24 24"><path d="m16 4 4 4M4 20l4-.8L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4Z"/></svg> Editable</span></div>
+              <form id="profileForm">
+                <div class="avatar-upload-row"><div class="avatar avatar-upload" id="profileAvatar">MO</div><div><strong>Your profile photo</strong><p>JPG, PNG or GIF, up to 5 MB. Save changes to keep your photo.</p><label for="avatarInput" class="button button-outline upload-button"><svg viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5"/><path d="M4 16v4h16v-4"/></svg>Upload photo</label><input id="avatarInput" type="file" accept="image/png,image/jpeg,image/gif" hidden></div></div>
+                <div class="form-grid"><label class="field"><span>Full name</span><div class="input-wrap"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><input name="fullName" required autocomplete="name" minlength="2" maxlength="100"></div></label>
+                  <label class="field"><span>Email address</span><div class="input-wrap"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><input name="email" type="email" required autocomplete="email" maxlength="254"></div></label>
+                  <label class="field"><span>Phone number</span><div class="input-wrap"><svg viewBox="0 0 24 24"><path d="M7 3H4a1 1 0 0 0-1 1 17 17 0 0 0 17 17 1 1 0 0 0 1-1v-3l-5-2-2 2a14 14 0 0 1-8-8l2-2-1-4Z"/></svg><input name="phone" type="tel" autocomplete="tel"></div></label>
+                  <label class="field"><span>Country</span><div class="input-wrap country-input"><svg viewBox="0 0 24 24"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><select name="country" required autocomplete="country-name"><option value="Ghana">Ghana</option><option value="Nigeria">Nigeria</option><option value="United States">United States</option><option value="United Kingdom">United Kingdom</option><option value="Other">Other</option></select></div></label>
+                  <label class="field field-full"><span>Address</span><div class="input-wrap"><svg viewBox="0 0 24 24"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><input name="address" autocomplete="street-address"></div></label>
+                </div>
+                <div class="form-footer"><span class="form-security-note"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg>Saved to your account database</span><button type="submit" class="button button-primary"><svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2ZM17 21v-8H7v8M7 3v5h8"/></svg>Save changes</button></div>
+              </form>
+            </article>
+          </section>
+
+          <section class="page-view dynamic-view" id="dynamicView" hidden></section>
+          <footer class="content-footer"><span>© 2026 Ghana Investment Trust Bank. All rights reserved.</span><span><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg> Never share your password. Bank staff will never ask for it.</span></footer>
+        </main>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
