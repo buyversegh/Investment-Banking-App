@@ -14,20 +14,20 @@ Start the web app and local API together:
 npm run dev
 ```
 
-Open `http://localhost:5173`. Create an account with your first and last name, email, phone number, and country—no username is needed. The API generates a unique account number, which can be used along with your email to sign in. By default, data is stored in `data/gitb-local.sqlite` on this computer. The default account balance is zero. Transaction history can be exported as CSV.
+Open `http://localhost:5173`. Create an account with your first and last name, email, phone number, country, and Ghana Card number—no username is needed. Registration checks the Ghana Card number format and retains only its last four digits; it does not verify identity. The API generates a unique account number, which can be used along with your email to sign in. By default, data is stored in `data/gitb-local.sqlite` on this computer. The default account balance is zero. Transaction history can be exported as CSV.
 
 ## Connect Supabase
 
 The app can use Supabase Auth and Postgres while keeping all Supabase keys on the API server:
 
-1. In the Supabase Dashboard, open **SQL Editor** and run [the initial schema](./supabase/migrations/20261213000000_initial_schema.sql), [the financial-request schema](./supabase/migrations/20261213190000_financial_requests.sql), [the account-workflow schema](./supabase/migrations/20261213210000_account_workflows.sql), [the password-recovery schema](./supabase/migrations/20261213220000_password_recovery.sql), [the admin-ledger schema](./supabase/migrations/20261213230000_admin_ledger.sql), and [the ledger activity update](./supabase/migrations/20261215140000_ledger_activity_copy.sql), in that order.
+1. In the Supabase Dashboard, open **SQL Editor** and run [the initial schema](./supabase/migrations/20261213000000_initial_schema.sql), [the financial-request schema](./supabase/migrations/20261213190000_financial_requests.sql), [the account-workflow schema](./supabase/migrations/20261213210000_account_workflows.sql), [the password-recovery schema](./supabase/migrations/20261213220000_password_recovery.sql), [the admin-ledger schema](./supabase/migrations/20261213230000_admin_ledger.sql), [the ledger activity update](./supabase/migrations/20261215140000_ledger_activity_copy.sql), [the customer internal transfer update](./supabase/migrations/20261216190000_customer_internal_transfers.sql), and [the Ghana Card last-four update](./supabase/migrations/20261216220000_ghana_card_last_four.sql), in that order.
 2. Copy `.env.example` to `.env`. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY`), and `SUPABASE_SECRET_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`) using the values from your project settings. Set `ADMIN_BOOTSTRAP_EMAIL` to the administrator email. Keep the secret/service-role key private; never put it in browser code or commit `.env`.
 3. Before switching backends, import existing local accounts and records with `npm run migrate:supabase`. The import is safe to rerun. Existing sessions are not copied.
 4. Set `STORAGE_BACKEND=supabase` in `.env`, then restart `npm run dev`. The `/api/health` endpoint reports whether the Supabase schema is reachable.
 
 Imported users keep their current passwords: the migration keeps their existing bcrypt hash in a server-only table until their first successful sign-in. On that sign-in, the API upgrades the password to Supabase Auth and removes the legacy hash. Imported users must sign in again because local sessions are not migrated.
 
-Customer transfer, deposit, bill, and loan submissions are saved as pending requests. They do not update balances, create transaction records, or contact a bank/payment provider. Transfer requests are labeled as awaiting admin review, and the customer's balance remains unchanged. The administrator-only master control can create accounts and record internal ledger credits and transfers. These audited actions update the app's account balances and customer transaction history only, with in-app notifications and references; they do not move real money or connect to a financial provider.
+Customer-to-customer transfers between existing accounts complete immediately in the in-app ledger. The sender and recipient balances and transaction histories update together, with a completed transfer record and in-app notifications. Transfers require sufficient balance and a matching recipient name. No real money moves. Previously submitted pending transfer requests are not processed retroactively. Deposit, bill, and loan submissions remain pending requests and do not update balances or contact a bank/payment provider. The administrator-only master control can create accounts and record internal ledger credits and transfers. These audited actions update the app's account balances and customer transaction history only; they do not move real money or connect to a financial provider.
 
 To activate the first administrator, create/sign in to the account matching `ADMIN_BOOTSTRAP_EMAIL`, open **Activate administrator**, and enter the one-time code emailed to that address. The claim is single-use and the role is enforced by the API and database. Admin-created customers receive a one-time email code to choose their own password; administrators never set or see customer passwords.
 
@@ -35,7 +35,7 @@ Support tickets, their status, and up to three private PNG/JPG/WebP attachments 
 
 Ticket and financial-request status changes create in-app notifications. Notifications can be marked read or unread, and the bell refreshes while the app is open. To enable email alerts and email the support team when a ticket is submitted, configure `RESEND_API_KEY`, `EMAIL_FROM` (a sender verified with Resend), and `SUPPORT_EMAIL_TO` in the server-only `.env`, then restart the API. Never put these values in browser code or commit `.env`. Without this setup, in-app notifications still work and the support form reports that staff email delivery is not configured.
 
-Password recovery uses a one-time email code that expires after 30 minutes and ends existing sessions when used. It requires `RESEND_API_KEY` and a verified `EMAIL_FROM` in the server-only `.env`; reset requests do not reveal whether an email belongs to an account. Card enquiries can be submitted as support tickets. Card issuing and real transfers, deposits, bill payments, and loans remain unavailable until their respective providers are connected; the app stores those financial submissions as pending requests and never claims money moved.
+Password recovery uses a one-time email code that expires after 30 minutes and ends existing sessions when used. It requires `RESEND_API_KEY` and a verified `EMAIL_FROM` in the server-only `.env`; reset requests do not reveal whether an email belongs to an account. Card enquiries can be submitted as support tickets. Card issuing, real external transfers, deposits, bill payments, and loans remain unavailable until their respective providers are connected; the app never claims money moved through a real financial service.
 
 To keep using the local SQLite database, leave `STORAGE_BACKEND=sqlite` (or omit it).
 
@@ -45,6 +45,40 @@ To keep using the local SQLite database, leave `STORAGE_BACKEND=sqlite` (or omit
 2. Keep `npm run dev` running on your computer.
 3. Open the **Network** URL printed by Vite on your phone. If Windows Firewall asks, allow access on **Private networks** only.
 
-The phone and computer share the same database when they use the same running server. The USD/GHS converter fetches reference rates from Frankfurter's no-key API, which aggregates central-bank and other official sources. Rates are reference values, not transaction prices. Transfer, deposit, bill, and loan submissions are saved as pending requests; no real funds move.
+The phone and computer share the same database when they use the same running server. The USD/GHS converter fetches reference rates from Frankfurter's no-key API, which aggregates central-bank and other official sources. Rates are reference values, not transaction prices. Customer-to-customer transfers update only the app ledger; deposit, bill, and loan submissions remain pending, and no real funds move.
 
 Authentication is handled by the selected backend. Use a unique password, and do not expose the app on a public or untrusted network. Password recovery and real banking or payment services require external integrations that are not connected yet.
+
+## Deploy to Render
+
+The repository includes [render.yaml](./render.yaml) for:
+
+- a Render Web Service named `gitb-api` running the original Express backend;
+- a Render Static Site named `gitb-global` publishing `dist`;
+- an `/api/*` rewrite from the static site to `https://gitb-api.onrender.com/api/*`.
+
+In Render, create the blueprint from this repository or create the two services manually. Set these server environment variables on `gitb-api`:
+
+- `STORAGE_BACKEND=supabase`
+- `SUPABASE_URL`
+- `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY`)
+- `SUPABASE_SECRET_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`)
+- `RESEND_API_KEY`
+- `EMAIL_FROM`
+- `SUPPORT_EMAIL_TO`
+- `ADMIN_BOOTSTRAP_EMAIL`
+
+Do not expose Supabase secret keys or email credentials in the frontend static site. Keep `SUPABASE_DB_URL` only for migration/administration tooling; the running API uses the Supabase REST/API credentials.
+
+Web Service settings:
+
+- Build command: `npm ci && npm run build`
+- Start command: `npm start`
+- Health check: `/api/health`
+
+Static Site settings:
+
+- Build command: `npm ci && npm run build`
+- Publish directory: `dist`
+
+Add `gitbglobal.com` to the Static Site in Render, then configure DNS to the values Render provides. Verify `https://gitbglobal.com/api/health` reports `{"ok":true,"backend":"supabase"}`. The static frontend keeps its existing same-origin API paths, with `/api/*` rewritten to the Express service.

@@ -38,3 +38,54 @@ export function migrateNotificationLedgerSchema(database) {
     COMMIT;
   `);
 }
+
+export function migrateCompletedFinancialRequestsSchema(database) {
+  const schema = database.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'financial_requests'"
+  ).get()?.sql || "";
+  if (!schema || schema.includes("'completed'")) return;
+
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    database.exec(`
+      DROP INDEX IF EXISTS financial_requests_user_date_idx;
+      CREATE TABLE financial_requests_updated (
+        id TEXT PRIMARY KEY,
+        reference TEXT NOT NULL UNIQUE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        request_type TEXT NOT NULL CHECK (request_type IN ('transfer', 'deposit', 'bills', 'loans')),
+        details TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending'
+          CHECK (status IN ('pending', 'under_review', 'approved', 'rejected', 'cancelled', 'completed')),
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO financial_requests_updated (
+        id, reference, user_id, request_type, details, status, created_at
+      )
+      SELECT id, reference, user_id, request_type, details, status, created_at
+      FROM financial_requests;
+      DROP TABLE financial_requests;
+      ALTER TABLE financial_requests_updated RENAME TO financial_requests;
+      CREATE INDEX financial_requests_user_date_idx ON financial_requests(user_id, created_at);
+    `);
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+export function migrateGhanaCardLastFourSchema(database) {
+  const columns = new Set(database.prepare("PRAGMA table_info(users)").all().map((column) => column.name));
+  if (columns.has("ghana_card_last4")) return;
+
+  database.exec(`
+    ALTER TABLE users ADD COLUMN ghana_card_last4 TEXT
+      CHECK (
+        ghana_card_last4 IS NULL OR (
+          length(ghana_card_last4) = 4
+          AND ghana_card_last4 NOT GLOB '*[^0-9]*'
+        )
+      )
+  `);
+}

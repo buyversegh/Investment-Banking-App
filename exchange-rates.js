@@ -45,7 +45,7 @@ export function createUsdGhsRateService({ fetchImpl = globalThis.fetch, now = Da
   };
 }
 
-const getUsdGhsRate = createUsdGhsRateService();
+export const getUsdGhsRate = createUsdGhsRateService();
 
 export function registerExchangeRateRoute(app) {
   app.get("/api/exchange-rates/usd-ghs", async (_req, res) => {

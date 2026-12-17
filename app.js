@@ -1,4 +1,4 @@
-import { transactionDisplayLabel } from "./transaction-labels.js";
+import { notificationDisplayMessage, transactionDisplayLabel } from "./transaction-labels.js";
 
 (() => {
   const navLabels = {
@@ -68,6 +68,20 @@ import { transactionDisplayLabel } from "./transaction-labels.js";
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[character]);
 
+  function createRequestId() {
+    if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+    const bytes = new Uint8Array(16);
+    if (window.crypto?.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256);
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+
   async function apiRequest(path, options = {}) {
     const { headers = {}, ...requestOptions } = options;
     const response = await fetch(path, {
@@ -89,10 +103,23 @@ import { transactionDisplayLabel } from "./transaction-labels.js";
   }
 
   function showToast(message) {
+    toast.classList.remove("toast-success");
     toast.textContent = message;
     toast.classList.add("visible");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.classList.remove("visible"), 3400);
+  }
+
+  function showTransferSuccess(reference) {
+    clearTimeout(toastTimer);
+    toast.classList.remove("toast-success");
+    void toast.offsetWidth;
+    toast.innerHTML = `<span class="toast-success-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"></path></svg></span><span class="toast-success-copy"><strong>Transfer sent successfully</strong><small>Both account balances are updated. Ref ${escapeHtml(reference)}</small></span>`;
+    toast.classList.add("toast-success", "visible");
+    toastTimer = setTimeout(() => {
+      toast.classList.remove("visible", "toast-success");
+      toast.textContent = "";
+    }, 4200);
   }
 
   function showAuthAlert(message, success = false) {
@@ -249,10 +276,10 @@ import { transactionDisplayLabel } from "./transaction-labels.js";
   const moduleForms = {
     transfer: {
       title: "Send money",
-      intro: "Enter the recipient and amount to submit a transfer request.",
+      intro: "Send money instantly to another customer account.",
       form: `${field("Recipient account number", "recipient", "Enter account number")}${field("Recipient name", "recipientName", "Name on the account")}${field("Amount (USD)", "amount", "0.00", "number")}${field("Note (optional)", "note", "What is this transfer for?", "text", false)}`,
       asideTitle: "Before you transfer",
-      asideText: "Requests are saved for review only. No transfer will be sent and your balance will not change."
+      asideText: "Transfers update both customer balances immediately. They are in-app transfers; no bank or payment provider is connected."
     },
     deposit: {
       title: "Add money",
@@ -299,17 +326,24 @@ import { transactionDisplayLabel } from "./transaction-labels.js";
 
   function notificationMarkup(notification, compact = false) {
     const unreadClass = notification.isRead ? "" : " unread";
-    const relatedPage = notification.relatedType === "support_ticket"
+    const title = notificationDisplayMessage(notification.title);
+    const message = notificationDisplayMessage(notification.message);
+    const incomingTransfer = title === "Transfer received";
+    const relatedPage = incomingTransfer
+      ? "transactions"
+      : notification.relatedType === "support_ticket"
       ? "tickets"
       : notification.relatedType === "admin_ledger_action"
         ? "transactions"
         : "requests";
-    const relatedLabel = notification.relatedType === "support_ticket"
+    const relatedLabel = incomingTransfer
+      ? "View transactions"
+      : notification.relatedType === "support_ticket"
       ? "View ticket"
       : notification.relatedType === "admin_ledger_action"
         ? "View transactions"
         : "View request";
-    return `<article class="notification-card${unreadClass}${compact ? " compact" : ""}"><span class="notification-dot ${notification.isRead ? "blue" : "green"}"></span><div class="notification-copy"><strong>${escapeHtml(notification.title)}</strong><small>${escapeHtml(notification.message)}</small><time>${escapeHtml(formatDateTime(notification.createdAt))}</time></div><div class="notification-actions"><button class="text-button" type="button" data-notification-toggle="${escapeHtml(notification.id)}" data-is-read="${notification.isRead}">Mark as ${notification.isRead ? "unread" : "read"}</button>${compact ? "" : `<button class="text-button" type="button" data-page="${relatedPage}">${relatedLabel}</button>`}</div></article>`;
+    return `<article class="notification-card${unreadClass}${compact ? " compact" : ""}"><span class="notification-dot ${notification.isRead ? "blue" : "green"}"></span><div class="notification-copy"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(message)}</small><time>${escapeHtml(formatDateTime(notification.createdAt))}</time></div><div class="notification-actions"><button class="text-button" type="button" data-notification-toggle="${escapeHtml(notification.id)}" data-is-read="${notification.isRead}">Mark as ${notification.isRead ? "unread" : "read"}</button>${compact ? "" : `<button class="text-button" type="button" data-page="${relatedPage}">${relatedLabel}</button>`}</div></article>`;
   }
 
   function renderNotificationCollections() {
@@ -357,10 +391,19 @@ import { transactionDisplayLabel } from "./transaction-labels.js";
     try {
       const result = await apiRequest("/api/notifications");
       if (requestId !== notificationLoadId) return;
+      const receivedTransfer = result.notifications.some((notification) =>
+        notification.title === "Transfer received"
+        && !notificationsCache.some((previous) => previous.id === notification.id)
+      );
       notificationsCache = result.notifications;
       unreadNotificationCount = result.unreadCount;
       notificationsEmailEnabled = result.emailEnabled;
       renderNotificationCollections();
+      if (receivedTransfer) {
+        void refreshDashboard().catch((error) => {
+          console.error("Could not refresh the account dashboard after an incoming transfer.", error);
+        });
+      }
     } catch (error) {
       if (requestId !== notificationLoadId) return;
       console.warn("Could not load account notifications.", error);
@@ -429,8 +472,8 @@ import { transactionDisplayLabel } from "./transaction-labels.js";
           const label = action.actionType === "account_created"
             ? "Account created"
             : action.actionType === "deposit"
-              ? "Simulated deposit"
-              : "Simulated transfer";
+              ? "Deposit"
+              : "Transfer";
           const accounts = action.sourceAccountNumber
             ? `${escapeHtml(action.sourceAccountNumber)} → ${escapeHtml(action.destinationAccountNumber)}`
             : escapeHtml(action.destinationAccountNumber);
@@ -447,7 +490,7 @@ import { transactionDisplayLabel } from "./transaction-labels.js";
   }
 
   function renderAdminControl() {
-    dynamic.innerHTML = `<div class="dynamic-heading"><p class="eyebrow">ADMINISTRATOR</p><h1>Master control</h1><p>Manage customer accounts and the simulated internal ledger.</p></div><div class="account-notice"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>These are app-only ledger entries, not real money movement. Deposits create a completed incoming transaction. Transfers debit the source and credit the destination together; insufficient balances are rejected.</div><div class="admin-control-grid"><article class="panel module-panel"><h2>Create a customer account</h2><p>The customer receives a one-time email code to set their own password.</p><form class="module-form" data-admin-form="create-account"><label class="field"><span>Customer full name</span><input class="input-control" name="fullName" minlength="3" maxlength="100" autocomplete="name" required></label><label class="field"><span>Customer email</span><input class="input-control" name="email" type="email" maxlength="254" autocomplete="email" required></label><button class="button button-primary" type="submit">Create account and invite</button></form></article><article class="panel module-panel"><h2>Internal ledger action</h2><p>All amounts are entered in USD; the account balance is stored in USD cents.</p><form class="module-form" data-admin-form="ledger"><label class="field"><span>Action</span><select class="input-control admin-operation-select" name="type" required><option value="deposit">Deposit / credit one account</option><option value="transfer">Transfer between customer accounts</option></select></label><label class="field" id="adminSourceField" hidden><span>Source account number</span><input class="input-control" name="sourceAccountNumber" inputmode="numeric" pattern="[0-9]{12}" maxlength="12" placeholder="12-digit account number"></label><label class="field"><span>Destination account number</span><input class="input-control" name="destinationAccountNumber" inputmode="numeric" pattern="[0-9]{12}" maxlength="12" placeholder="12-digit account number" required></label><label class="field"><span>Amount (USD)</span><input class="input-control" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required></label><label class="field"><span>Audit note (optional)</span><input class="input-control" name="note" maxlength="200" placeholder="Reason for this entry"></label><button class="button button-primary" type="submit">Review simulated action</button></form></article></div><article class="panel module-panel admin-accounts-panel"><div class="panel-heading"><div><h2>Customer accounts</h2><p>Search by name, email, or account number.</p></div><form class="admin-search-form" data-admin-form="search"><input class="input-control" id="adminAccountSearch" name="search" maxlength="80" placeholder="Search accounts" aria-label="Search accounts"><button class="button button-outline" type="submit">Search</button></form></div><div class="transaction-table-wrap"><table class="module-table admin-table"><thead><tr><th>CUSTOMER</th><th>ACCOUNT</th><th>BALANCE</th><th>CREATED</th><th>ACTION</th></tr></thead><tbody id="adminAccountsBody"><tr><td colspan="5" class="module-empty">Loading accounts…</td></tr></tbody></table></div><div class="transactions-pager"><span id="adminAccountsRange" aria-live="polite">Loading…</span><div><button class="button button-outline" id="adminAccountsPrevious" type="button" data-admin-offset="-25">Previous</button><button class="button button-outline" id="adminAccountsNext" type="button" data-admin-offset="25">Next</button></div></div></article><article class="panel module-panel admin-audit-panel"><div class="panel-heading"><div><h2>Administrator audit history</h2><p>Recent account creation and simulated ledger changes.</p></div></div><div class="transaction-table-wrap"><table class="module-table admin-table"><thead><tr><th>ACTION</th><th>AMOUNT</th><th>ADMIN</th><th>NOTE</th><th>DATE</th></tr></thead><tbody id="adminAuditBody"><tr><td colspan="5" class="module-empty">Loading administrator activity…</td></tr></tbody></table></div></article>`;
+    dynamic.innerHTML = `<div class="dynamic-heading"><p class="eyebrow">ADMINISTRATOR</p><h1>Master control</h1><p>Manage customer accounts and in-app ledger entries.</p></div><div class="account-notice"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>These are in-app ledger entries, not real money movement. Deposits create a completed incoming transaction. Transfers debit the source and credit the destination together; insufficient balances are rejected.</div><div class="admin-control-grid"><article class="panel module-panel"><h2>Create a customer account</h2><p>The customer receives a one-time email code to set their own password.</p><form class="module-form" data-admin-form="create-account"><label class="field"><span>Customer full name</span><input class="input-control" name="fullName" minlength="3" maxlength="100" autocomplete="name" required></label><label class="field"><span>Customer email</span><input class="input-control" name="email" type="email" maxlength="254" autocomplete="email" required></label><button class="button button-primary" type="submit">Create account and invite</button></form></article><article class="panel module-panel"><h2>Internal ledger action</h2><p>All amounts are entered in USD; the account balance is stored in USD cents.</p><form class="module-form" data-admin-form="ledger"><label class="field"><span>Action</span><select class="input-control admin-operation-select" name="type" required><option value="deposit">Deposit / credit one account</option><option value="transfer">Transfer between customer accounts</option></select></label><label class="field" id="adminSourceField" hidden><span>Source account number</span><input class="input-control" name="sourceAccountNumber" inputmode="numeric" pattern="[0-9]{12}" maxlength="12" placeholder="12-digit account number"></label><label class="field"><span>Destination account number</span><input class="input-control" name="destinationAccountNumber" inputmode="numeric" pattern="[0-9]{12}" maxlength="12" placeholder="12-digit account number" required></label><label class="field"><span>Amount (USD)</span><input class="input-control" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required></label><label class="field"><span>Audit note (optional)</span><input class="input-control" name="note" maxlength="200" placeholder="Reason for this entry"></label><button class="button button-primary" type="submit">Review ledger action</button></form></article></div><article class="panel module-panel admin-accounts-panel"><div class="panel-heading"><div><h2>Customer accounts</h2><p>Search by name, email, or account number.</p></div><form class="admin-search-form" data-admin-form="search"><input class="input-control" id="adminAccountSearch" name="search" maxlength="80" placeholder="Search accounts" aria-label="Search accounts"><button class="button button-outline" type="submit">Search</button></form></div><div class="transaction-table-wrap"><table class="module-table admin-table"><thead><tr><th>CUSTOMER</th><th>ACCOUNT</th><th>BALANCE</th><th>CREATED</th><th>ACTION</th></tr></thead><tbody id="adminAccountsBody"><tr><td colspan="5" class="module-empty">Loading accounts…</td></tr></tbody></table></div><div class="transactions-pager"><span id="adminAccountsRange" aria-live="polite">Loading…</span><div><button class="button button-outline" id="adminAccountsPrevious" type="button" data-admin-offset="-25">Previous</button><button class="button button-outline" id="adminAccountsNext" type="button" data-admin-offset="25">Next</button></div></div></article><article class="panel module-panel admin-audit-panel"><div class="panel-heading"><div><h2>Administrator audit history</h2><p>Recent account creation and in-app ledger changes.</p></div></div><div class="transaction-table-wrap"><table class="module-table admin-table"><thead><tr><th>ACTION</th><th>AMOUNT</th><th>ADMIN</th><th>NOTE</th><th>DATE</th></tr></thead><tbody id="adminAuditBody"><tr><td colspan="5" class="module-empty">Loading administrator activity…</td></tr></tbody></table></div></article>`;
     const searchForm = dynamic.querySelector('[data-admin-form="search"]');
     searchForm.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -514,7 +557,7 @@ import { transactionDisplayLabel } from "./transaction-labels.js";
     const actionText = type === "deposit"
       ? `Credit ${prettyAmount} to account ${destinationAccountNumber}?`
       : `Transfer ${prettyAmount} from ${sourceAccountNumber} to ${destinationAccountNumber}?`;
-    if (!window.confirm(`${actionText}\n\nThis only updates the app's simulated ledger. No real money moves.`)) return;
+    if (!window.confirm(`${actionText}\n\nThis updates the app's ledger only. No real money moves.`)) return;
 
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
@@ -535,10 +578,10 @@ import { transactionDisplayLabel } from "./transaction-labels.js";
       form.reset();
       document.getElementById("adminSourceField").hidden = true;
       form.elements.namedItem("sourceAccountNumber").required = false;
-      showToast(`Internal ledger ${type} recorded. Customer balance and transaction history updated; no real money moved.`);
+      showToast(`Ledger ${type} recorded. Customer balance and transaction history updated; no real money moved.`);
       await Promise.all([loadAdminAccounts(adminAccountsOffset), loadAdminAudit(), refreshDashboard(), loadNotifications()]);
     } catch (error) {
-      showToast(error.message || "The simulated ledger action could not be recorded.");
+      showToast(error.message || "The ledger action could not be recorded.");
     } finally {
       button.disabled = false;
     }
@@ -635,12 +678,12 @@ import { transactionDisplayLabel } from "./transaction-labels.js";
       return;
     }
     if (page === "requests") {
-      dynamic.innerHTML = `<div class="dynamic-heading"><p class="eyebrow">ACCOUNT</p><h1>My requests</h1><p>Review details and status, or cancel a request while it is still pending.</p></div><article class="panel module-panel"><h2>Financial requests</h2><p>These are requests only. No money moves, and only pending requests can be cancelled.</p><div id="financialRequestList" aria-live="polite"><div class="module-empty">Loading your requests…</div></div></article>`;
+      dynamic.innerHTML = `<div class="dynamic-heading"><p class="eyebrow">ACCOUNT</p><h1>My requests</h1><p>Customer-to-customer transfers complete instantly. Other financial requests remain pending for review.</p></div><article class="panel module-panel"><h2>Financial requests</h2><p>Completed transfers update in-app balances and transaction histories; no real money moves. Older pending transfer requests are not processed retroactively. Only pending requests can be cancelled.</p><div id="financialRequestList" aria-live="polite"><div class="module-empty">Loading your requests…</div></div></article>`;
       loadFinancialRequests();
       return;
     }
     if (page === "cards") {
-      dynamic.innerHTML = `<div class="dynamic-heading"><p class="eyebrow">YOUR ACCOUNT</p><h1>Cards</h1><p>Card actions and requests for this account.</p></div><div class="module-grid"><article class="panel module-panel"><h2>Card services</h2><p>There are no payment cards connected to this account yet.</p><div class="account-notice"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>Card issuing, locking, and replacement require a banking provider. No card details or actions are simulated here.</div><button class="button button-primary" data-page="support" data-support-topic="Cards" data-support-subject="Card services request">Create a card support ticket</button></article><aside class="info-tile"><h3>Track your request</h3><p>Your card enquiry will be saved as a support ticket. You can follow its status under My tickets.</p><button class="button button-outline" data-page="tickets">View my tickets</button></aside></div>`;
+      dynamic.innerHTML = `<div class="dynamic-heading"><p class="eyebrow">YOUR ACCOUNT</p><h1>Cards</h1><p>Card actions and requests for this account.</p></div><div class="module-grid"><article class="panel module-panel"><h2>Card services</h2><p>There are no payment cards connected to this account yet.</p><div class="account-notice"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>Card issuing, locking, and replacement require a banking provider. Card services are not available yet.</div><button class="button button-primary" data-page="support" data-support-topic="Cards" data-support-subject="Card services request">Create a card support ticket</button></article><aside class="info-tile"><h3>Track your request</h3><p>Your card enquiry will be saved as a support ticket. You can follow its status under My tickets.</p><button class="button button-outline" data-page="tickets">View my tickets</button></aside></div>`;
       return;
     }
     if (page === "security") {
@@ -657,10 +700,14 @@ import { transactionDisplayLabel } from "./transaction-labels.js";
     const formHtml = config.form.replaceAll("(USD)", `(${displayCurrency})`);
     const noticeText = page === "support"
       ? "Your support message and optional images will be saved to your account."
-      : "Requests are saved to your account as pending. No money is sent, charged, or moved.";
+      : page === "transfer"
+        ? "Transfers complete immediately and update both customer balances. These are in-app transfers; no bank or payment provider is connected."
+        : "Requests are saved to your account as pending. No money is sent, charged, or moved.";
     const submitLabel = page === "support"
       ? "Submit support ticket"
-      : `Submit ${page === "loans" ? "application" : page === "bills" ? "payment request" : page === "deposit" ? "deposit request" : "transfer request"}`;
+      : page === "transfer"
+        ? "Send money"
+        : `Submit ${page === "loans" ? "application" : page === "bills" ? "payment request" : "deposit request"}`;
     dynamic.innerHTML = `<div class="dynamic-heading"><p class="eyebrow">YOUR ACCOUNT</p><h1>${escapeHtml(navLabels[page])}</h1><p>${escapeHtml(config.intro)}</p></div><div class="module-grid"><article class="panel module-panel"><h2>${escapeHtml(config.title)}</h2><p>${escapeHtml(config.intro)}</p><div class="account-notice"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>${escapeHtml(noticeText)}</div><form class="module-form" data-module-form="${escapeHtml(page)}">${formHtml}<button class="button button-primary" type="submit">${escapeHtml(submitLabel)}</button></form></article><aside class="module-aside"><div class="info-tile"><h3>${escapeHtml(config.asideTitle)}</h3><p>${escapeHtml(config.asideText)}</p></div><div class="info-tile"><h3>Account balance</h3><p><strong style="color:#253149;font-family:Manrope,sans-serif;font-size:16px">${escapeHtml(formatMoney(currentUser?.balanceUsdCents || 0))}</strong><br>Account ending in ${escapeHtml(currentUser?.accountNumber?.slice(-4) || "----")}</p></div></aside></div>`;
   }
 
@@ -781,7 +828,7 @@ import { transactionDisplayLabel } from "./transaction-labels.js";
         return;
       }
       const requestNames = {
-        transfer: "Transfer request",
+        transfer: "Internal transfer",
         deposit: "Deposit request",
         bills: "Bill payment request",
         loans: "Loan request"
@@ -1045,6 +1092,7 @@ import { transactionDisplayLabel } from "./transaction-labels.js";
           email: formData.get("email"),
           phone: formData.get("phone"),
           country: formData.get("country"),
+          ghanaCardNumber: formData.get("ghanaCardNumber"),
           password
         })
       });
@@ -1441,14 +1489,30 @@ import { transactionDisplayLabel } from "./transaction-labels.js";
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
     try {
+      const requestBody = {
+        requestType,
+        details: Object.fromEntries(new FormData(form).entries())
+      };
+      if (requestType === "transfer") {
+        form.dataset.requestId ||= createRequestId();
+        requestBody.requestId = form.dataset.requestId;
+      }
       const result = await apiRequest("/api/financial-requests", {
         method: "POST",
-        body: JSON.stringify({
-          requestType,
-          details: Object.fromEntries(new FormData(form).entries())
-        })
+        body: JSON.stringify(requestBody)
       });
       form.reset();
+      delete form.dataset.requestId;
+      if (requestType === "transfer") {
+        if (result.user) updateUser(result.user);
+        setCurrentPage("requests");
+        void loadNotifications();
+        void refreshDashboard().catch((error) => {
+          console.error("Could not refresh the account dashboard after the transfer.", error);
+        });
+        showTransferSuccess(result.request.reference);
+        return;
+      }
       setCurrentPage("requests");
       void loadNotifications();
       showToast(`Request ${result.request.reference} saved as pending. No money moved.`);

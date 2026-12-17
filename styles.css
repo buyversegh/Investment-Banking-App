@@ -309,8 +309,7 @@ h1, h2, p { margin-top: 0; }
 .module-panel { padding: 21px; }
 .module-panel h2 { margin: 0 0 6px; font-family: Manrope, sans-serif; font-size: 14px; }
 .module-panel > p { margin: 0 0 18px; color: #929db0; font-size: 10px; line-height: 1.6; }
-.account-notice { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 19px; padding: 11px 12px; border: 1px solid #f3e5bf; border-radius: 8px; background: #fffaf0; color: #84641e; font-size: 9px; line-height: 1.5; }
-.account-notice svg { width: 15px; height: 15px; color: #c28c1d; }
+.account-notice { display: none; }
 .module-form { display: grid; gap: 14px; }
 .module-form .field { font-size: 10px; }
 .module-form textarea.input-control { min-height: 96px; padding: 11px; resize: vertical; }
@@ -344,13 +343,25 @@ h1, h2, p { margin-top: 0; }
 .attachment-link { color: var(--blue); font-size: 9px; overflow-wrap: anywhere; }
 .attachment-help { margin: -7px 0 0; color: #8994a9; font-size: 9px; line-height: 1.5; }
 .cancel-request-button { min-height: 31px; font-size: 9px; }
-.request-status.pending { background: #fff5df; color: #926b1d; }
+.request-status.pending { background: #edf3ff; color: #4164ac; }
 .request-status.under_review { background: #edf3ff; color: #4164ac; }
 .request-status.approved { background: #eaf8f3; color: #17866b; }
+.request-status.completed { background: #eaf8f3; color: #17866b; }
 .request-status.rejected { background: #fff0ef; color: #b24643; }
 .request-status.cancelled { background: #f0f2f6; color: #737f93; }
 .toast { position: fixed; z-index: 50; right: 23px; bottom: 23px; max-width: min(390px, calc(100vw - 32px)); padding: 12px 16px; border: 1px solid #dfe6f2; border-radius: 9px; background: white; box-shadow: 0 10px 32px rgba(24,41,79,.16); color: #3a4860; font-size: 11px; opacity: 0; pointer-events: none; transform: translateY(8px); transition: opacity .2s, transform .2s; }
 .toast.visible { opacity: 1; transform: translateY(0); }
+.toast.toast-success { display: flex; align-items: center; gap: 12px; padding: 13px 16px; border-color: #c8eadc; }
+.toast-success-mark { position: relative; display: grid; flex: 0 0 34px; width: 34px; height: 34px; place-items: center; border-radius: 50%; background: #eaf8f2; color: #168264; animation: transfer-success-pop .5s cubic-bezier(.2,.8,.2,1) both; }
+.toast-success-mark::before { position: absolute; inset: -4px; border: 1px solid #9edac4; border-radius: 50%; content: ""; animation: transfer-success-ring .7s ease-out both; }
+.toast-success-mark svg { width: 19px; height: 19px; overflow: visible; }
+.toast-success-mark path { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 22; stroke-dashoffset: 22; animation: transfer-success-check .35s .16s ease-out forwards; }
+.toast-success-copy { display: grid; gap: 3px; }
+.toast-success-copy strong { color: #176b50; font-size: 12px; }
+.toast-success-copy small { color: #68758a; font-size: 10px; line-height: 1.45; }
+@keyframes transfer-success-pop { 0% { opacity: .3; transform: scale(.55); } 70% { transform: scale(1.12); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes transfer-success-ring { 0% { opacity: .9; transform: scale(.7); } 100% { opacity: 0; transform: scale(1.6); } }
+@keyframes transfer-success-check { to { stroke-dashoffset: 0; } }
 
 @media (min-width: 1500px) {
   .content { padding-right: 50px; padding-left: 50px; }

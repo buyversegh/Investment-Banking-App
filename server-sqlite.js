@@ -6,12 +6,18 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { createEmailDelivery } from "./email-delivery.js";
+import { getGhanaCardLastFour } from "./ghana-card.js";
+import { applySqliteCustomerTransfer, CustomerTransferError, transferAmountToUsdCents } from "./customer-transfers.js";
 import { validateFinancialRequest } from "./financial-requests.js";
 import { createPasswordResetToken, hashPasswordResetToken, PASSWORD_RESET_TOKEN_TTL_MS } from "./password-reset.js";
 import { createAdminLedgerPresentation, validateAdminLedgerInput } from "./admin-ledger.js";
 import { validateSupportAttachments } from "./support-attachments.js";
-import { registerExchangeRateRoute } from "./exchange-rates.js";
-import { migrateNotificationLedgerSchema } from "./sqlite-migrations.js";
+import { getUsdGhsRate, registerExchangeRateRoute } from "./exchange-rates.js";
+import {
+  migrateCompletedFinancialRequestsSchema,
+  migrateGhanaCardLastFourSchema,
+  migrateNotificationLedgerSchema
+} from "./sqlite-migrations.js";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const DATA_PATH = join(ROOT, "data", "gitb-local.sqlite");
@@ -42,6 +48,12 @@ database.exec(`
     last_name TEXT NOT NULL DEFAULT '',
     phone TEXT NOT NULL DEFAULT '',
     country TEXT NOT NULL DEFAULT 'Ghana',
+    ghana_card_last4 TEXT CHECK (
+      ghana_card_last4 IS NULL OR (
+        length(ghana_card_last4) = 4
+        AND ghana_card_last4 NOT GLOB '*[^0-9]*'
+      )
+    ),
     address TEXT NOT NULL DEFAULT '',
     avatar_data_url TEXT,
     account_number TEXT NOT NULL UNIQUE,
@@ -85,7 +97,7 @@ database.exec(`
     request_type TEXT NOT NULL CHECK (request_type IN ('transfer', 'deposit', 'bills', 'loans')),
     details TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending'
-      CHECK (status IN ('pending', 'under_review', 'approved', 'rejected', 'cancelled')),
+      CHECK (status IN ('pending', 'under_review', 'approved', 'rejected', 'cancelled', 'completed')),
     created_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS notifications (
@@ -151,6 +163,8 @@ database.exec(`
   CREATE INDEX IF NOT EXISTS admin_ledger_actions_created_idx ON admin_ledger_actions(created_at DESC);
 `);
 migrateNotificationLedgerSchema(database);
+migrateCompletedFinancialRequestsSchema(database);
+migrateGhanaCardLastFourSchema(database);
 const onboardingColumns = new Set(database.prepare("PRAGMA table_info(users)").all().map((column) => column.name));
 if (!onboardingColumns.has("onboarding_complete")) {
   database.exec("ALTER TABLE users ADD COLUMN onboarding_complete INTEGER NOT NULL DEFAULT 1 CHECK (onboarding_complete IN (0, 1))");
@@ -188,6 +202,7 @@ database.exec(`
   DROP TRIGGER IF EXISTS financial_request_notification_insert;
   CREATE TRIGGER financial_request_notification_insert
   AFTER INSERT ON financial_requests
+  WHEN NOT (NEW.request_type = 'transfer' AND NEW.status = 'completed')
   BEGIN
     INSERT INTO notifications (
       id, user_id, event_type, title, message, related_type, related_id, created_at
@@ -866,6 +881,8 @@ app.post("/api/auth/register", rateLimit(5, 15 * 60 * 1000), async (req, res) =>
   const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
   const phone = typeof req.body.phone === "string" ? req.body.phone.trim() : "";
   const country = req.body.country;
+  const ghanaCardLastFour = getGhanaCardLastFour(req.body.ghanaCardNumber);
+  delete req.body.ghanaCardNumber;
   const password = req.body.password;
   if (firstName.length < 2 || firstName.length > 50 || lastName.length < 2 || lastName.length > 50 || fullName.length > 100) {
     res.status(400).json({ error: "Enter a first and last name (2–50 characters each)." });
@@ -881,6 +898,10 @@ app.post("/api/auth/register", rateLimit(5, 15 * 60 * 1000), async (req, res) =>
   }
   if (!isCountry(country)) {
     res.status(400).json({ error: "Choose a country from the list." });
+    return;
+  }
+  if (!ghanaCardLastFour) {
+    res.status(400).json({ error: "Enter a Ghana Card number in the format GHA-123456789-0." });
     return;
   }
   if (invalidPassword(password)) {
@@ -899,10 +920,13 @@ app.post("/api/auth/register", rateLimit(5, 15 * 60 * 1000), async (req, res) =>
   database.prepare(
     `INSERT INTO users (
        id, username, email, password_hash, full_name, first_name, last_name,
-       phone, country, account_number,
+       phone, country, ghana_card_last4, account_number,
        created_at, last_login_at, password_changed_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(userId, internalUsername, email, passwordHash, fullName, firstName, lastName, phone, country, newAccountNumber(), now, now, now);
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    userId, internalUsername, email, passwordHash, fullName, firstName, lastName,
+    phone, country, ghanaCardLastFour, newAccountNumber(), now, now, now
+  );
   createSession(userId, res);
   res.status(201).json({ user: getUserById(userId) });
 });
@@ -1114,13 +1138,76 @@ app.patch("/api/financial-requests/:requestId/cancel", requireAuth, (req, res) =
   res.status(409).json({ error: "Only pending requests can be cancelled." });
 });
 
-app.post("/api/financial-requests", rateLimit(10, 15 * 60 * 1000), requireAuth, (req, res) => {
+app.post("/api/financial-requests", rateLimit(10, 15 * 60 * 1000), requireAuth, async (req, res) => {
   const requestType = req.body.requestType;
   const validation = validateFinancialRequest(requestType, req.body.details, req.user);
   if (validation.error) {
     res.status(400).json({ error: validation.error });
     return;
   }
+  if (requestType === "transfer") {
+    const requestId = req.body.requestId === undefined ? randomUUID() : req.body.requestId;
+    if (typeof requestId !== "string"
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) {
+      res.status(400).json({ error: "Refresh the transfer form and try again." });
+      return;
+    }
+
+    let exchangeRate = null;
+    let exchangeRateDate = null;
+    if (validation.details.currency === "GHS") {
+      try {
+        const quote = await getUsdGhsRate();
+        exchangeRate = quote.rate;
+        exchangeRateDate = quote.date;
+      } catch (error) {
+        console.error("Could not retrieve the reference rate for a transfer.", { message: error.message });
+        res.status(502).json({ error: "The current USD/GHS reference rate is unavailable. Try again later." });
+        return;
+      }
+    }
+    const amountUsdCents = transferAmountToUsdCents(
+      validation.details.amount,
+      validation.details.currency,
+      exchangeRate
+    );
+    if (amountUsdCents === null) {
+      res.status(400).json({ error: "Enter a valid transfer amount in your account currency." });
+      return;
+    }
+
+    const details = { ...validation.details, amountUsdCents, exchangeRate, exchangeRateDate };
+    const createdAt = new Date().toISOString();
+    const reference = `GITB-RQ-${randomBytes(5).toString("hex").toUpperCase()}`;
+    try {
+      const result = applySqliteCustomerTransfer(database, {
+        requestId,
+        reference,
+        senderId: req.user.id,
+        recipientAccountNumber: details.recipientAccountNumber,
+        recipientName: details.recipientName,
+        amountUsdCents,
+        details,
+        createdAt
+      });
+      res.status(result.replayed ? 200 : 201).json({
+        request: result.request,
+        user: getUserById(req.user.id),
+        replayed: result.replayed
+      });
+      void processPendingNotificationEmails().catch((error) => {
+        console.error("Could not process notification email delivery.", error);
+      });
+    } catch (error) {
+      if (!(error instanceof CustomerTransferError)) throw error;
+      const status = error.code === "account_not_found" ? 404
+        : error.code === "insufficient_funds" || error.code === "balance_limit" || error.code === "idempotency_conflict" ? 409
+          : 400;
+      res.status(status).json({ error: error.message });
+    }
+    return;
+  }
+
   const id = randomBytes(12).toString("hex");
   const reference = `GITB-RQ-${randomBytes(5).toString("hex").toUpperCase()}`;
   const createdAt = new Date().toISOString();
@@ -1400,9 +1487,9 @@ app.use((error, _req, res, _next) => {
   res.status(500).json({ error: "The local server could not complete that request." });
 });
 
-const port = Number(process.env.API_PORT || 3001);
-const server = app.listen(port, "127.0.0.1", () => {
-  console.log(`Local API listening on http://127.0.0.1:${port}`);
+const port = Number(process.env.PORT || process.env.API_PORT || 3001);
+const server = app.listen(port, "0.0.0.0", () => {
+  console.log(`Local app listening on http://0.0.0.0:${port}`);
 });
 if (emailDelivery.isConfigured) {
   const notificationEmailTimer = setInterval(() => {

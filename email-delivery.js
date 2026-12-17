@@ -1,5 +1,13 @@
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 
+export function cleanEmailText(text) {
+  return String(text || "")
+    .replace(/\bsimulated\b/gi, "")
+    .replace(/\s+/g, " ")
+    .replace(/\s+([.,!?])/g, "$1")
+    .trim();
+}
+
 export function createEmailDelivery({ apiKey, from, fetchImpl = fetch }) {
   const isConfigured = Boolean(apiKey && from);
 
@@ -21,7 +29,7 @@ export function createEmailDelivery({ apiKey, from, fetchImpl = fetch }) {
           from,
           to: [to],
           subject,
-          text,
+          text: cleanEmailText(text),
           ...(attachments.length ? { attachments } : {})
         })
       });
