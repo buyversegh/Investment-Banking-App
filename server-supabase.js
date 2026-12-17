@@ -1,13 +1,17 @@
 import bcrypt from "bcryptjs";
 import express from "express";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { createEmailDelivery } from "./email-delivery.js";
+import { getGhanaCardLastFour } from "./ghana-card.js";
+import { transferAmountToUsdCents } from "./customer-transfers.js";
 import { canCancelFinancialRequest, validateFinancialRequest } from "./financial-requests.js";
 import { createPasswordResetToken, hashPasswordResetToken, PASSWORD_RESET_TOKEN_TTL_MS } from "./password-reset.js";
 import { validateAdminLedgerInput } from "./admin-ledger.js";
 import { validateSupportAttachments } from "./support-attachments.js";
-import { registerExchangeRateRoute } from "./exchange-rates.js";
+import { getUsdGhsRate, registerExchangeRateRoute } from "./exchange-rates.js";
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const publicKey = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
@@ -36,6 +40,10 @@ const authOptions = {
 };
 const admin = createClient(supabaseUrl, serviceKey, authOptions);
 const app = express();
+const distDirectory = resolve("dist");
+if (existsSync(distDirectory)) {
+  app.use(express.static(distDirectory, { index: false }));
+}
 const loginAttempts = new Map();
 const sessionRefreshes = new Map();
 
@@ -879,6 +887,8 @@ app.post("/api/auth/register", rateLimit(5, 15 * 60 * 1000), async (req, res) =>
   const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
   const phone = typeof req.body.phone === "string" ? req.body.phone.trim() : "";
   const country = req.body.country;
+  const ghanaCardLastFour = getGhanaCardLastFour(req.body.ghanaCardNumber);
+  delete req.body.ghanaCardNumber;
   const password = req.body.password;
   if (firstName.length < 2 || firstName.length > 50 || lastName.length < 2 || lastName.length > 50 || fullName.length > 100) {
     res.status(400).json({ error: "Enter a first and last name (2–50 characters each)." });
@@ -894,6 +904,10 @@ app.post("/api/auth/register", rateLimit(5, 15 * 60 * 1000), async (req, res) =>
   }
   if (!isCountry(country)) {
     res.status(400).json({ error: "Choose a country from the list." });
+    return;
+  }
+  if (!ghanaCardLastFour) {
+    res.status(400).json({ error: "Enter a Ghana Card number in the format GHA-123456789-0." });
     return;
   }
   if (invalidPassword(password)) {
@@ -933,6 +947,7 @@ app.post("/api/auth/register", rateLimit(5, 15 * 60 * 1000), async (req, res) =>
       last_name: lastName,
       phone,
       country,
+      ghana_card_last4: ghanaCardLastFour,
       account_number: newAccountNumber(),
       created_at: now,
       last_login_at: now,
@@ -1117,6 +1132,96 @@ app.post("/api/financial-requests", rateLimit(10, 15 * 60 * 1000), requireAuth, 
     res.status(400).json({ error: validation.error });
     return;
   }
+  if (requestType === "transfer") {
+    const requestId = req.body.requestId === undefined ? randomUUID() : req.body.requestId;
+    if (typeof requestId !== "string"
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) {
+      res.status(400).json({ error: "Refresh the transfer form and try again." });
+      return;
+    }
+
+    let exchangeRate = null;
+    let exchangeRateDate = null;
+    if (validation.details.currency === "GHS") {
+      try {
+        const quote = await getUsdGhsRate();
+        exchangeRate = quote.rate;
+        exchangeRateDate = quote.date;
+      } catch (error) {
+        console.error("Could not retrieve the reference rate for a transfer.", { message: error.message });
+        res.status(502).json({ error: "The current USD/GHS reference rate is unavailable. Try again later." });
+        return;
+      }
+    }
+    const amountUsdCents = transferAmountToUsdCents(
+      validation.details.amount,
+      validation.details.currency,
+      exchangeRate
+    );
+    if (amountUsdCents === null) {
+      res.status(400).json({ error: "Enter a valid transfer amount in your account currency." });
+      return;
+    }
+
+    const reference = `GITB-RQ-${randomBytes(5).toString("hex").toUpperCase()}`;
+    const { data: transfer, error: transferError } = await admin.rpc("apply_customer_internal_transfer", {
+      p_request_id: requestId,
+      p_sender_user_id: req.user.id,
+      p_recipient_account_number: validation.details.recipientAccountNumber,
+      p_recipient_name: validation.details.recipientName,
+      p_amount: validation.details.amount,
+      p_currency: validation.details.currency,
+      p_note: validation.details.note,
+      p_amount_usd_cents: amountUsdCents,
+      p_reference: reference,
+      p_exchange_rate: exchangeRate,
+      p_exchange_rate_date: exchangeRateDate
+    });
+    if (transferError) {
+      const message = transferError.message || "";
+      if (message.includes("insufficient_funds")) {
+        res.status(409).json({ error: "Your balance is too low for this transfer." });
+        return;
+      }
+      if (message.includes("account_not_found")) {
+        res.status(404).json({ error: "The sending or recipient account could not be found." });
+        return;
+      }
+      if (message.includes("recipient_name_mismatch")) {
+        res.status(400).json({ error: "The recipient name does not match that account." });
+        return;
+      }
+      if (message.includes("self_transfer")) {
+        res.status(400).json({ error: "Choose an account other than your own." });
+        return;
+      }
+      if (message.includes("invalid_transfer")) {
+        res.status(400).json({ error: "Check the amount, currency, and recipient details." });
+        return;
+      }
+      if (message.includes("balance_limit") || message.includes("idempotency_conflict")) {
+        res.status(409).json({ error: "This transfer could not be applied. Refresh the form and try again." });
+        return;
+      }
+      databaseError(transferError, "Could not apply the internal customer transfer");
+    }
+
+    const profile = await getProfileById(req.user.id);
+    if (!profile) {
+      res.status(404).json({ error: "The sending account could not be found." });
+      return;
+    }
+    res.status(transfer.replayed ? 200 : 201).json({
+      request: transfer.request,
+      user: userFromProfile(profile),
+      replayed: transfer.replayed
+    });
+    void processPendingNotificationEmails().catch((emailError) => {
+      console.error("Could not process notification email delivery.", emailError);
+    });
+    return;
+  }
+
   const reference = `GITB-RQ-${randomBytes(5).toString("hex").toUpperCase()}`;
   const { data, error } = await admin.from("financial_requests").insert({
     reference,
@@ -1440,6 +1545,13 @@ app.use("/api", (_req, res) => {
   res.status(404).json({ error: "API route not found." });
 });
 
+app.use((req, res, next) => {
+  if (req.method !== "GET" || req.path.startsWith("/api/")) return next();
+  const indexFile = resolve(distDirectory, "index.html");
+  if (!existsSync(indexFile)) return next();
+  res.sendFile(indexFile);
+});
+
 app.use((error, _req, res, _next) => {
   console.error("Supabase API request failed.", {
     code: error.code,
@@ -1450,19 +1562,19 @@ app.use((error, _req, res, _next) => {
   res.status(500).json({ error: "The server could not complete that request." });
 });
 
-const port = Number(process.env.API_PORT || 3001);
-const server = app.listen(port, "127.0.0.1", () => {
-  console.log(`Supabase API listening on http://127.0.0.1:${port}`);
+const port = Number(process.env.PORT || process.env.API_PORT || 3001);
+const server = app.listen(port, "0.0.0.0", () => {
+  console.log(`Supabase app listening on http://0.0.0.0:${port}`);
 });
 if (emailDelivery.isConfigured) {
   const notificationEmailTimer = setInterval(() => {
-    void processPendingNotificationEmails().catch((error) => {
-      console.error("Could not process notification email delivery.", error);
+    void processPendingNotificationEmails().catch((notificationEmailError) => {
+      console.error("Could not process notification email delivery.", notificationEmailError);
     });
   }, 15000);
   notificationEmailTimer.unref();
   void processPendingNotificationEmails().catch((error) => {
-    console.error("Could not process notification email delivery.", error);
+      console.error("Could not process notification email delivery.", error);
   });
 }
 
