@@ -9,6 +9,7 @@ import { createEmailDelivery } from "./email-delivery.js";
 import { getGhanaCardLastFour } from "./ghana-card.js";
 import { applySqliteCustomerTransfer, CustomerTransferError, transferAmountToUsdCents } from "./customer-transfers.js";
 import { validateFinancialRequest } from "./financial-requests.js";
+import { validateWithdrawalAttempt } from "./withdrawals.js";
 import { createPasswordResetToken, hashPasswordResetToken, PASSWORD_RESET_TOKEN_TTL_MS } from "./password-reset.js";
 import { createAdminLedgerPresentation, validateAdminLedgerInput } from "./admin-ledger.js";
 import { validateSupportAttachments } from "./support-attachments.js";
@@ -1222,6 +1223,11 @@ app.post("/api/financial-requests", rateLimit(10, 15 * 60 * 1000), requireAuth, 
   void processPendingNotificationEmails().catch((error) => {
     console.error("Could not process notification email delivery.", error);
   });
+});
+
+app.post("/api/withdrawals", rateLimit(5, 15 * 60 * 1000), requireAuth, (req, res) => {
+  const result = validateWithdrawalAttempt(req.body);
+  res.status(result.status).json({ error: result.error, code: result.code });
 });
 
 app.get("/api/tickets", requireAuth, (req, res) => {

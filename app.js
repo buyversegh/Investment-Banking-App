@@ -1,10 +1,12 @@
 import { notificationDisplayMessage, transactionDisplayLabel } from "./transaction-labels.js";
+import { MOBILE_MONEY_NETWORKS, WITHDRAWAL_BANKS } from "./withdrawals.js";
 
 (() => {
   const navLabels = {
     dashboard: "Dashboard",
     transactions: "Transactions",
     transfer: "Transfer",
+    withdrawal: "Withdraw",
     bills: "Pay bills",
     loans: "Loans",
     deposit: "Deposit",
@@ -280,6 +282,13 @@ import { notificationDisplayMessage, transactionDisplayLabel } from "./transacti
       form: `${field("Recipient account number", "recipient", "Enter account number")}${field("Recipient name", "recipientName", "Name on the account")}${field("Amount (USD)", "amount", "0.00", "number")}${field("Note (optional)", "note", "What is this transfer for?", "text", false)}`,
       asideTitle: "Before you transfer",
       asideText: "Transfers update both customer balances immediately. They are in-app transfers; no bank or payment provider is connected."
+    },
+    withdrawal: {
+      title: "Withdraw funds",
+      intro: "Choose a bank or mobile money destination.",
+      form: `<label class="field"><span>Withdrawal method</span><select class="input-control" name="method" required><option value="" disabled selected>Choose a method</option><option value="bank">Bank account</option><option value="mobile_money">Mobile Money</option></select></label>${field("Amount (USD)", "amount", "0.00", "number")}<label class="field" data-withdrawal-field="bank" hidden><span>Bank</span><select class="input-control" name="bank" disabled required><option value="" disabled selected>Select a bank</option>${WITHDRAWAL_BANKS.map((bank) => `<option>${escapeHtml(bank)}</option>`).join("")}</select></label><label class="field" data-withdrawal-field="bank" hidden><span>Bank account number</span><input class="input-control" name="accountNumber" type="text" inputmode="numeric" autocomplete="off" maxlength="32" placeholder="Enter bank account number" disabled required></label><label class="field" data-withdrawal-field="mobile_money" hidden><span>Mobile money network</span><select class="input-control" name="network" disabled required><option value="" disabled selected>Select a network</option>${MOBILE_MONEY_NETWORKS.map((network) => `<option>${escapeHtml(network)}</option>`).join("")}</select></label><label class="field" data-withdrawal-field="mobile_money" hidden><span>Mobile money number</span><input class="input-control" name="momoNumber" type="tel" inputmode="tel" autocomplete="off" maxlength="20" placeholder="Enter MoMo number" disabled required></label>`,
+      asideTitle: "Withdrawal testing",
+      asideText: "Withdrawals are currently disabled. Every attempt is rejected with an invalid destination message; no money is sent and your balance does not change."
     },
     deposit: {
       title: "Add money",
@@ -702,13 +711,30 @@ import { notificationDisplayMessage, transactionDisplayLabel } from "./transacti
       ? "Your support message and optional images will be saved to your account."
       : page === "transfer"
         ? "Transfers complete immediately and update both customer balances. These are in-app transfers; no bank or payment provider is connected."
+        : page === "withdrawal"
+          ? "Withdrawals are disabled for testing. Submissions are always rejected and do not change your balance."
         : "Requests are saved to your account as pending. No money is sent, charged, or moved.";
     const submitLabel = page === "support"
       ? "Submit support ticket"
       : page === "transfer"
         ? "Send money"
+        : page === "withdrawal"
+          ? "Submit withdrawal"
         : `Submit ${page === "loans" ? "application" : page === "bills" ? "payment request" : "deposit request"}`;
     dynamic.innerHTML = `<div class="dynamic-heading"><p class="eyebrow">YOUR ACCOUNT</p><h1>${escapeHtml(navLabels[page])}</h1><p>${escapeHtml(config.intro)}</p></div><div class="module-grid"><article class="panel module-panel"><h2>${escapeHtml(config.title)}</h2><p>${escapeHtml(config.intro)}</p><div class="account-notice"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>${escapeHtml(noticeText)}</div><form class="module-form" data-module-form="${escapeHtml(page)}">${formHtml}<button class="button button-primary" type="submit">${escapeHtml(submitLabel)}</button></form></article><aside class="module-aside"><div class="info-tile"><h3>${escapeHtml(config.asideTitle)}</h3><p>${escapeHtml(config.asideText)}</p></div><div class="info-tile"><h3>Account balance</h3><p><strong style="color:#253149;font-family:Manrope,sans-serif;font-size:16px">${escapeHtml(formatMoney(currentUser?.balanceUsdCents || 0))}</strong><br>Account ending in ${escapeHtml(currentUser?.accountNumber?.slice(-4) || "----")}</p></div></aside></div>`;
+    if (page === "withdrawal") {
+      const form = dynamic.querySelector('[data-module-form="withdrawal"]');
+      const method = form.elements.namedItem("method");
+      const updateDestinationFields = () => {
+        form.querySelectorAll("[data-withdrawal-field]").forEach((wrapper) => {
+          const enabled = wrapper.dataset.withdrawalField === method.value;
+          wrapper.hidden = !enabled;
+          wrapper.querySelector("input, select").disabled = !enabled;
+        });
+      };
+      method.addEventListener("change", updateDestinationFields);
+      updateDestinationFields();
+    }
   }
 
   async function exportTransactions() {
@@ -1489,9 +1515,18 @@ import { notificationDisplayMessage, transactionDisplayLabel } from "./transacti
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
     try {
+      const details = Object.fromEntries(new FormData(form).entries());
+      if (requestType === "withdrawal") {
+        await apiRequest("/api/withdrawals", {
+          method: "POST",
+          body: JSON.stringify({ ...details, currency: displayCurrency })
+        });
+        showToast("No withdrawal was made.");
+        return;
+      }
       const requestBody = {
         requestType,
-        details: Object.fromEntries(new FormData(form).entries())
+        details
       };
       if (requestType === "transfer") {
         form.dataset.requestId ||= createRequestId();

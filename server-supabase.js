@@ -12,6 +12,7 @@ import { createPasswordResetToken, hashPasswordResetToken, PASSWORD_RESET_TOKEN_
 import { validateAdminLedgerInput } from "./admin-ledger.js";
 import { validateSupportAttachments } from "./support-attachments.js";
 import { getUsdGhsRate, registerExchangeRateRoute } from "./exchange-rates.js";
+import { validateWithdrawalAttempt } from "./withdrawals.js";
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const publicKey = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
@@ -1234,6 +1235,11 @@ app.post("/api/financial-requests", rateLimit(10, 15 * 60 * 1000), requireAuth, 
   void processPendingNotificationEmails().catch((emailError) => {
     console.error("Could not process notification email delivery.", emailError);
   });
+});
+
+app.post("/api/withdrawals", rateLimit(5, 15 * 60 * 1000), requireAuth, (req, res) => {
+  const result = validateWithdrawalAttempt(req.body);
+  res.status(result.status).json({ error: result.error, code: result.code });
 });
 
 app.get("/api/tickets", requireAuth, async (req, res) => {
