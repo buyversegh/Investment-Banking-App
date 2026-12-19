@@ -1070,7 +1070,10 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
     }
     databaseError(ledgerError, "Could not apply the internal ledger action");
   }
-  res.json({ ok: true, actionId });
+  res.json({ ok: true, actionId, emailConfigured: emailDelivery.isConfigured });
+  void processPendingNotificationEmails().catch((emailError) => {
+    console.error("Could not process notification email delivery after an admin ledger action.", emailError);
+  });
 });
 
 app.post("/api/auth/password-reset", rateLimit(5, 15 * 60 * 1000), async (req, res) => {

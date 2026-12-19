@@ -66,13 +66,31 @@ test("creates matching transaction wording and notifications for administrator t
     sourceUserId: "source",
     sourceAccountNumber: "100000000001",
     destinationUserId: "destination",
-    destinationAccountNumber: "100000000002"
+    destinationAccountNumber: "100000000002",
+    adminUserId: "admin"
   });
 
   assert.equal(presentation.reference, "12345678");
   assert.match(presentation.debitDescription, /account .*0002/);
   assert.match(presentation.creditDescription, /account .*0001/);
-  assert.equal(presentation.notifications.length, 2);
+  assert.equal(presentation.notifications.length, 3);
   assert.equal(presentation.notifications[0].userId, "source");
   assert.equal(presentation.notifications[1].userId, "destination");
+  assert.equal(presentation.notifications[2].userId, "admin");
+  assert.match(presentation.notifications[2].message, /Internal ledger update only/);
+});
+
+test("does not duplicate the administrator notification when they are an involved account", () => {
+  const presentation = createAdminLedgerPresentation({
+    actionId: "12345678-1234-1234-1234-123456789abc",
+    type: "transfer",
+    amountUsdCents: 2500,
+    sourceUserId: "admin",
+    sourceAccountNumber: "100000000001",
+    destinationUserId: "destination",
+    destinationAccountNumber: "100000000002",
+    adminUserId: "admin"
+  });
+
+  assert.equal(presentation.notifications.length, 2);
 });

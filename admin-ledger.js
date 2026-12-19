@@ -55,7 +55,8 @@ export function createAdminLedgerPresentation({
   sourceUserId,
   sourceAccountNumber,
   destinationUserId,
-  destinationAccountNumber
+  destinationAccountNumber,
+  adminUserId
 }) {
   const reference = actionId.replaceAll("-", "").slice(0, 8).toUpperCase();
   const amount = (amountUsdCents / 100).toFixed(2);
@@ -81,6 +82,15 @@ export function createAdminLedgerPresentation({
           message: `You received USD $${amount} from account ending ${sourceAccountNumber.slice(-4)}. Reference ${reference}. Internal ledger update only.`
         }
       ];
+  if (adminUserId && adminUserId !== sourceUserId && adminUserId !== destinationUserId) {
+    notifications.push({
+      userId: adminUserId,
+      title: type === "deposit" ? "Administrator deposit recorded" : "Administrator transfer recorded",
+      message: type === "deposit"
+        ? `You credited USD $${amount} to account ending ${destinationLastFour}. Reference ${reference}. Internal ledger update only.`
+        : `You transferred USD $${amount} from account ending ${sourceAccountNumber.slice(-4)} to account ending ${destinationLastFour}. Reference ${reference}. Internal ledger update only.`
+    });
+  }
 
   return {
     reference,

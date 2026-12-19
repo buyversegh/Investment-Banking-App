@@ -983,7 +983,8 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
     sourceUserId: source?.id || null,
     sourceAccountNumber: source?.account_number || null,
     destinationUserId: destination.id,
-    destinationAccountNumber: destination.account_number
+    destinationAccountNumber: destination.account_number,
+    adminUserId: req.user.id
   });
   database.exec("BEGIN IMMEDIATE");
   try {
@@ -1104,7 +1105,10 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
     database.exec("ROLLBACK");
     throw error;
   }
-  res.json({ ok: true, replayed: false, actionId });
+  res.json({ ok: true, replayed: false, actionId, emailConfigured: emailDelivery.isConfigured });
+  void processPendingNotificationEmails().catch((error) => {
+    console.error("Could not process notification email delivery after an admin ledger action.", error);
+  });
 });
 
 app.post("/api/auth/register", rateLimit(5, 15 * 60 * 1000), async (req, res) => {

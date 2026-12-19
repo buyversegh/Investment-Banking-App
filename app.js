@@ -625,7 +625,7 @@ import { MOBILE_MONEY_NETWORKS, WITHDRAWAL_BANKS } from "./withdrawals.js";
     button.disabled = true;
     if (!form.dataset.idempotencyKey) form.dataset.idempotencyKey = newAdminIdempotencyKey();
     try {
-      await apiRequest("/api/admin/ledger", {
+      const result = await apiRequest("/api/admin/ledger", {
         method: "POST",
         body: JSON.stringify({
           type,
@@ -640,7 +640,10 @@ import { MOBILE_MONEY_NETWORKS, WITHDRAWAL_BANKS } from "./withdrawals.js";
       form.reset();
       document.getElementById("adminSourceField").hidden = true;
       form.elements.namedItem("sourceAccountNumber").required = false;
-      showToast(`Ledger ${type} recorded. Customer balance and transaction history updated; no real money moved.`);
+      const emailStatus = result.emailConfigured === false
+        ? " Email alerts are not configured on the server."
+        : "";
+      showToast(`Ledger ${type} recorded. Customer balance and transaction history updated; no real money moved.${emailStatus}`);
       await Promise.all([loadAdminAccounts(adminAccountsOffset), loadAdminAudit(), refreshDashboard(), loadNotifications()]);
     } catch (error) {
       showToast(error.message || "The ledger action could not be recorded.");
