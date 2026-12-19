@@ -89,3 +89,28 @@ export function migrateGhanaCardLastFourSchema(database) {
       )
   `);
 }
+
+export function migrateAccountManagementSchema(database) {
+  const columns = new Set(database.prepare("PRAGMA table_info(users)").all().map((column) => column.name));
+  if (!columns.has("account_status")) {
+    database.exec(
+      "ALTER TABLE users ADD COLUMN account_status TEXT NOT NULL DEFAULT 'active' CHECK (account_status IN ('active', 'suspended'))"
+    );
+  }
+
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS admin_account_actions (
+      id TEXT PRIMARY KEY,
+      admin_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      target_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      target_account_number TEXT NOT NULL,
+      action_type TEXT NOT NULL CHECK (
+        action_type IN ('suspend', 'reactivate', 'edit', 'password_reset', 'delete')
+      ),
+      details TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS admin_account_actions_created_idx
+      ON admin_account_actions(created_at DESC);
+  `);
+}

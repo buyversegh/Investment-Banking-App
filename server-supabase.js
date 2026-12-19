@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { createEmailDelivery } from "./email-delivery.js";
+import { validateAdminCustomerUpdate } from "./admin-account-management.js";
 import { getGhanaCardLastFour } from "./ghana-card.js";
 import { transferAmountToUsdCents } from "./customer-transfers.js";
 import { canCancelFinancialRequest, validateFinancialRequest } from "./financial-requests.js";
@@ -62,6 +63,23 @@ function databaseError(error, operation) {
   wrapped.code = error.code;
   wrapped.status = error.status;
   throw wrapped;
+}
+
+async function insertAdminAccountAction({
+  adminUserId,
+  targetUserId,
+  targetAccountNumber,
+  actionType,
+  details = {}
+}) {
+  const { error } = await admin.from("admin_account_actions").insert({
+    admin_user_id: adminUserId,
+    target_user_id: targetUserId,
+    target_account_number: targetAccountNumber,
+    action_type: actionType,
+    details
+  });
+  databaseError(error, "Could not record the administrator account action");
 }
 
 let processingNotificationEmails = false;
@@ -165,7 +183,8 @@ function userFromProfile(row) {
     currency: row.currency,
     createdAt: row.created_at,
     lastLoginAt: row.last_login_at,
-    passwordChangedAt: row.password_changed_at
+    passwordChangedAt: row.password_changed_at,
+    accountStatus: row.account_status || "active"
   };
 }
 
@@ -313,6 +332,10 @@ async function requireAuth(req, res, next) {
     res.status(401).json({ error: "Please sign in to continue." });
     return;
   }
+  if (user.accountStatus === "suspended") {
+    res.status(403).json({ error: "This account is suspended. Contact support for assistance." });
+    return;
+  }
   req.user = user;
   return next();
 }
@@ -398,12 +421,13 @@ async function sendAccountSetupEmail(profile) {
 }
 
 app.get("/api/health", async (_req, res) => {
-  const [profileCheck, passwordResetCheck, adminCheck] = await Promise.all([
-    admin.from("profiles").select("id").limit(1),
+  const [profileCheck, passwordResetCheck, adminCheck, accountActionsCheck] = await Promise.all([
+    admin.from("profiles").select("id,account_status").limit(1),
     admin.from("password_reset_tokens").select("token_hash").limit(1),
-    admin.from("admin_users").select("user_id").limit(1)
+    admin.from("admin_users").select("user_id").limit(1),
+    admin.from("admin_account_actions").select("id").limit(1)
   ]);
-  const error = profileCheck.error || passwordResetCheck.error || adminCheck.error;
+  const error = profileCheck.error || passwordResetCheck.error || adminCheck.error || accountActionsCheck.error;
   if (error) {
     console.error("Supabase health check failed.", { code: error.code, message: error.message });
     res.status(503).json({ ok: false, error: "Supabase is unavailable or its schema has not been applied." });
@@ -528,7 +552,7 @@ app.get("/api/admin/accounts", requireAuth, requireAdmin, async (req, res) => {
     return;
   }
   let query = admin.from("profiles")
-    .select("id,email,full_name,account_number,balance_usd_cents,currency,onboarding_complete,created_at", { count: "exact" })
+    .select("id,email,full_name,phone,country,account_number,balance_usd_cents,currency,account_status,onboarding_complete,created_at", { count: "exact" })
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
   if (search) query = query.or(
@@ -536,17 +560,67 @@ app.get("/api/admin/accounts", requireAuth, requireAdmin, async (req, res) => {
   );
   const { data, count, error } = await query;
   databaseError(error, "Could not load customer accounts");
+  const accountIds = (data || []).map((row) => row.id);
+  const { data: adminAccounts, error: adminsError } = accountIds.length
+    ? await admin.from("admin_users").select("user_id").in("user_id", accountIds)
+    : { data: [], error: null };
+  databaseError(adminsError, "Could not check protected administrator accounts");
+  const adminAccountIds = new Set((adminAccounts || []).map((row) => row.user_id));
   const accounts = (data || []).map((row) => ({
     id: row.id,
     email: row.email,
     fullName: row.full_name,
+    phone: row.phone,
+    country: row.country,
     accountNumber: row.account_number,
     balanceUsdCents: Number(row.balance_usd_cents),
     currency: row.currency,
+    accountStatus: row.account_status,
+    isAdmin: adminAccountIds.has(row.id),
     onboardingComplete: row.onboarding_complete,
     createdAt: row.created_at
   }));
-  res.json({ accounts, total: count || 0 });
+  const { count: accountCount, error: countError } = await admin.from("profiles")
+    .select("id", { count: "exact", head: true });
+  databaseError(countError, "Could not count customer accounts");
+  res.json({ accounts, total: count || 0, accountCount: accountCount || 0 });
+});
+
+app.get("/api/admin/summary", requireAuth, requireAdmin, async (_req, res) => {
+  const [totalResult, activeResult, suspendedResult] = await Promise.all([
+    admin.from("profiles").select("id", { count: "exact", head: true }),
+    admin.from("profiles").select("id", { count: "exact", head: true }).eq("account_status", "active"),
+    admin.from("profiles").select("id", { count: "exact", head: true }).eq("account_status", "suspended")
+  ]);
+  databaseError(totalResult.error || activeResult.error || suspendedResult.error, "Could not load account totals");
+  res.json({
+    total: totalResult.count || 0,
+    active: activeResult.count || 0,
+    suspended: suspendedResult.count || 0
+  });
+});
+
+app.get("/api/admin/account-actions", requireAuth, requireAdmin, async (_req, res) => {
+  const { data, error } = await admin.from("admin_account_actions")
+    .select("target_account_number,action_type,details,created_at,admin_user_id")
+    .order("created_at", { ascending: false })
+    .limit(50);
+  databaseError(error, "Could not load account management history");
+  const adminIds = [...new Set((data || []).map((action) => action.admin_user_id))];
+  const { data: adminProfiles, error: profilesError } = adminIds.length
+    ? await admin.from("profiles").select("id,email").in("id", adminIds)
+    : { data: [], error: null };
+  databaseError(profilesError, "Could not load account management administrators");
+  const adminEmails = new Map((adminProfiles || []).map((profile) => [profile.id, profile.email]));
+  res.json({
+    actions: (data || []).map((action) => ({
+      targetAccountNumber: action.target_account_number,
+      actionType: action.action_type,
+      details: action.details,
+      createdAt: action.created_at,
+      adminEmail: adminEmails.get(action.admin_user_id) || "Administrator"
+    }))
+  });
 });
 
 app.get("/api/admin/audit", requireAuth, requireAdmin, async (req, res) => {
@@ -705,6 +779,213 @@ app.post("/api/admin/accounts/:userId/invitation", rateLimit(10, 15 * 60 * 1000)
     console.error("Could not resend a customer account setup email.", { message: sendError.message });
     res.status(502).json({ error: "The account exists, but its setup email could not be delivered. Try again later." });
     return;
+  }
+  res.json({ ok: true });
+});
+
+app.patch("/api/admin/accounts/:userId", requireAuth, requireAdmin, async (req, res) => {
+  const { data: profile, error } = await admin.from("profiles")
+    .select("id,account_number,account_status")
+    .eq("id", req.params.userId)
+    .maybeSingle();
+  databaseError(error, "Could not load the customer account");
+  if (!profile) {
+    res.status(404).json({ error: "That account could not be found." });
+    return;
+  }
+  const { data: adminAccount, error: adminError } = await admin.from("admin_users")
+    .select("user_id")
+    .eq("user_id", profile.id)
+    .maybeSingle();
+  databaseError(adminError, "Could not check whether the account is an administrator");
+  if (adminAccount) {
+    res.status(409).json({ error: "Administrator accounts cannot be changed here." });
+    return;
+  }
+
+  const action = req.body.action;
+  if (action === "suspend" || action === "reactivate") {
+    const accountStatus = action === "suspend" ? "suspended" : "active";
+    if (profile.account_status === accountStatus) {
+      res.json({ ok: true, accountStatus });
+      return;
+    }
+    const { error: updateError } = await admin.from("profiles")
+      .update({ account_status: accountStatus })
+      .eq("id", profile.id);
+    databaseError(updateError, "Could not change the customer account status");
+    if (action === "suspend") {
+      const { error: sessionsError } = await admin.from("app_sessions").delete().eq("user_id", profile.id);
+      databaseError(sessionsError, "Could not end the suspended customer's sessions");
+    }
+    await insertAdminAccountAction({
+      adminUserId: req.user.id,
+      targetUserId: profile.id,
+      targetAccountNumber: profile.account_number,
+      actionType: action,
+      details: { accountStatus }
+    });
+    res.json({ ok: true, accountStatus });
+    return;
+  }
+
+  if (action !== "edit") {
+    res.status(400).json({ error: "Choose a supported account action." });
+    return;
+  }
+  const validation = validateAdminCustomerUpdate(req.body);
+  if (validation.error) {
+    res.status(400).json({ error: validation.error });
+    return;
+  }
+  const updated = validation.details;
+  const { error: updateError } = await admin.from("profiles").update({
+    full_name: updated.fullName,
+    first_name: updated.firstName,
+    last_name: updated.lastName,
+    phone: updated.phone,
+    country: updated.country
+  }).eq("id", profile.id);
+  databaseError(updateError, "Could not update the customer profile");
+  await insertAdminAccountAction({
+    adminUserId: req.user.id,
+    targetUserId: profile.id,
+    targetAccountNumber: profile.account_number,
+    actionType: "edit",
+    details: { fields: ["fullName", "phone", "country"] }
+  });
+  res.json({ ok: true });
+});
+
+app.post("/api/admin/accounts/:userId/password-reset", rateLimit(10, 15 * 60 * 1000), requireAuth, requireAdmin, async (req, res) => {
+  if (!emailDelivery.isConfigured) {
+    res.status(503).json({ error: "Password reset email is unavailable until email delivery is configured." });
+    return;
+  }
+  const { data: profile, error } = await admin.from("profiles")
+    .select("id,email,account_number")
+    .eq("id", req.params.userId)
+    .maybeSingle();
+  databaseError(error, "Could not load the customer account");
+  if (!profile) {
+    res.status(404).json({ error: "That account could not be found." });
+    return;
+  }
+  const { data: adminAccount, error: adminError } = await admin.from("admin_users")
+    .select("user_id")
+    .eq("user_id", profile.id)
+    .maybeSingle();
+  databaseError(adminError, "Could not check whether the account is an administrator");
+  if (adminAccount) {
+    res.status(409).json({ error: "Administrator passwords cannot be reset from customer management." });
+    return;
+  }
+
+  const { token, tokenHash } = createPasswordResetToken();
+  const createdAt = new Date();
+  const now = createdAt.toISOString();
+  const expiresAt = new Date(createdAt.getTime() + PASSWORD_RESET_TOKEN_TTL_MS).toISOString();
+  const { error: clearUserCodesError } = await admin.from("password_reset_tokens")
+    .delete().eq("user_id", profile.id);
+  databaseError(clearUserCodesError, "Could not clear previous password reset codes");
+  const { error: clearExpiredCodesError } = await admin.from("password_reset_tokens")
+    .delete().lte("expires_at", now);
+  databaseError(clearExpiredCodesError, "Could not clear expired password reset codes");
+  const { error: insertError } = await admin.from("password_reset_tokens").insert({
+    token_hash: tokenHash,
+    user_id: profile.id,
+    created_at: now,
+    expires_at: expiresAt
+  });
+  databaseError(insertError, "Could not create a password reset code");
+  try {
+    const delivery = await emailDelivery.send({
+      to: profile.email,
+      subject: "Your GITB password reset code",
+      text: `An administrator requested a password reset for your GITB account. Use this one-time code to set a new password:\n\n${token}\n\nThe code expires in 30 minutes. If you did not expect this, contact support.`
+    });
+    if (!delivery.sent) throw new Error("The email provider did not accept the password reset message.");
+  } catch (sendError) {
+    const { error: deleteError } = await admin.from("password_reset_tokens").delete().eq("token_hash", tokenHash);
+    databaseError(deleteError, "Could not remove the undelivered password reset code");
+    console.error("Could not send an administrator-requested password reset email.", { message: sendError.message });
+    res.status(502).json({ error: "The password reset email could not be delivered. Try again later." });
+    return;
+  }
+  await insertAdminAccountAction({
+    adminUserId: req.user.id,
+    targetUserId: profile.id,
+    targetAccountNumber: profile.account_number,
+    actionType: "password_reset"
+  });
+  res.json({ ok: true });
+});
+
+app.delete("/api/admin/accounts/:userId", requireAuth, requireAdmin, async (req, res) => {
+  const { data: profile, error } = await admin.from("profiles")
+    .select("id,account_number")
+    .eq("id", req.params.userId)
+    .maybeSingle();
+  databaseError(error, "Could not load the customer account");
+  if (!profile) {
+    res.status(404).json({ error: "That account could not be found." });
+    return;
+  }
+  if (profile.id === req.user.id) {
+    res.status(409).json({ error: "You cannot delete your own administrator account." });
+    return;
+  }
+  const { data: adminAccount, error: adminError } = await admin.from("admin_users")
+    .select("user_id")
+    .eq("user_id", profile.id)
+    .maybeSingle();
+  databaseError(adminError, "Could not check whether the account is an administrator");
+  if (adminAccount) {
+    res.status(409).json({ error: "Administrator accounts cannot be deleted here." });
+    return;
+  }
+
+  const { data: tickets, error: ticketsError } = await admin.from("support_tickets")
+    .select("attachments")
+    .eq("user_id", profile.id);
+  databaseError(ticketsError, "Could not load customer support attachments");
+  const attachmentPaths = [];
+  for (const attachment of (tickets || []).flatMap((ticket) => ticket.attachments || [])) {
+    if (typeof attachment.path !== "string"
+      || !attachment.path.startsWith(`${profile.id}/`)
+      || attachment.path.includes("..")) {
+      res.status(500).json({ error: "Customer attachment metadata is invalid. The account was not deleted." });
+      return;
+    }
+    attachmentPaths.push(attachment.path);
+  }
+
+  const { data: auditAction, error: auditError } = await admin.from("admin_account_actions")
+    .insert({
+      admin_user_id: req.user.id,
+      target_user_id: profile.id,
+      target_account_number: profile.account_number,
+      action_type: "delete"
+    })
+    .select("id")
+    .single();
+  databaseError(auditError, "Could not record the account deletion");
+  const { error: deleteError } = await admin.auth.admin.deleteUser(profile.id);
+  if (deleteError) {
+    const { error: rollbackError } = await admin.from("admin_account_actions").delete().eq("id", auditAction.id);
+    databaseError(rollbackError, "Could not remove the incomplete account deletion audit record");
+    databaseError(deleteError, "Could not delete the customer account");
+  }
+  if (attachmentPaths.length) {
+    const { error: storageError } = await admin.storage.from(SUPPORT_ATTACHMENT_BUCKET).remove(attachmentPaths);
+    if (storageError) {
+      console.error("Customer account was deleted, but private support attachments could not be removed.", {
+        accountNumber: profile.account_number,
+        message: storageError.message
+      });
+      res.status(500).json({ error: "The account was deleted, but private attachment cleanup failed. Contact support." });
+      return;
+    }
   }
   res.json({ ok: true });
 });
@@ -985,6 +1266,10 @@ app.post("/api/auth/login", rateLimit(10, 15 * 60 * 1000), async (req, res) => {
   const profile = identity ? await getProfileByIdentity(identity) : null;
   if (!profile) {
     res.status(401).json({ error: "Email/account number or password is incorrect." });
+    return;
+  }
+  if (profile.account_status === "suspended") {
+    res.status(403).json({ error: "This account is suspended. Contact support for assistance." });
     return;
   }
 

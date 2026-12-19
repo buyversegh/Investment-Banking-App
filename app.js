@@ -65,6 +65,7 @@ import { MOBILE_MONEY_NETWORKS, WITHDRAWAL_BANKS } from "./withdrawals.js";
   let notificationRefreshTimer = null;
   let notificationLoadId = 0;
   let adminAccountsOffset = 0;
+  let adminAccountsById = new Map();
 
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -443,9 +444,16 @@ import { MOBILE_MONEY_NETWORKS, WITHDRAWAL_BANKS } from "./withdrawals.js";
   function renderAdminAccounts(accounts, total, offset) {
     const body = document.getElementById("adminAccountsBody");
     if (!body) return;
+    adminAccountsById = new Map(accounts.map((account) => [account.id, account]));
     body.innerHTML = accounts.length
-      ? accounts.map((account) => `<tr><td><strong>${escapeHtml(account.fullName)}</strong><small>${escapeHtml(account.email)}</small></td><td>${escapeHtml(account.accountNumber)}</td><td>${escapeHtml(formatMoney(account.balanceUsdCents))}</td><td>${escapeHtml(formatDate(account.createdAt))}</td><td>${account.onboardingComplete ? "Setup complete" : `<button class="button button-outline admin-action-button" type="button" data-admin-invite="${escapeHtml(account.id)}">Resend setup</button>`}</td></tr>`).join("")
-      : '<tr><td colspan="5" class="module-empty">No customer accounts match this search.</td></tr>';
+      ? accounts.map((account) => {
+        const status = account.accountStatus || "active";
+        const actions = account.isAdmin
+          ? '<span class="protected-admin-label">Protected administrator</span>'
+          : `<details class="admin-account-actions-menu"><summary class="button button-outline admin-action-button">Manage</summary><div class="admin-account-actions-options"><button type="button" data-admin-edit="${escapeHtml(account.id)}">Edit details</button><button type="button" data-admin-status="${escapeHtml(account.id)}" data-next-status="${status === "suspended" ? "reactivate" : "suspend"}">${status === "suspended" ? "Reactivate account" : "Suspend account"}</button><button type="button" data-admin-password-reset="${escapeHtml(account.id)}">Send password reset</button>${account.onboardingComplete ? "" : `<button type="button" data-admin-invite="${escapeHtml(account.id)}">Resend setup invitation</button>`}<button class="danger-action" type="button" data-admin-delete="${escapeHtml(account.id)}">Delete account</button></div></details>`;
+        return `<tr><td><strong>${escapeHtml(account.fullName)}</strong><small>${escapeHtml(account.email)}</small></td><td>${escapeHtml(account.accountNumber)}</td><td>${escapeHtml(formatMoney(account.balanceUsdCents))}</td><td>${escapeHtml(formatDate(account.createdAt))}</td><td><span class="admin-account-state ${status}">${status === "suspended" ? "Suspended" : "Active"}</span></td><td>${actions}</td></tr>`;
+      }).join("")
+      : '<tr><td colspan="6" class="module-empty">No customer accounts match this search.</td></tr>';
     const start = total === 0 ? 0 : offset + 1;
     const end = Math.min(offset + accounts.length, total);
     document.getElementById("adminAccountsRange").textContent = `Showing ${start}–${end} of ${total}`;
@@ -462,10 +470,48 @@ import { MOBILE_MONEY_NETWORKS, WITHDRAWAL_BANKS } from "./withdrawals.js";
     body.innerHTML = '<tr><td colspan="5" class="module-empty">Loading accounts…</td></tr>';
     try {
       const result = await apiRequest(`/api/admin/accounts?${query}`);
-      if (currentPage === "admin") renderAdminAccounts(result.accounts, result.total, offset);
+      if (currentPage === "admin") {
+        renderAdminAccounts(result.accounts, result.total, offset);
+        document.getElementById("adminAccountTotal").textContent = String(result.accountCount);
+      }
     } catch (error) {
       body.innerHTML = `<tr><td colspan="5" class="module-empty">${escapeHtml(error.message || "Could not load accounts.")}</td></tr>`;
       showToast(error.message || "Could not load customer accounts.");
+    }
+  }
+
+  async function loadAdminSummary() {
+    try {
+      const summary = await apiRequest("/api/admin/summary");
+      document.getElementById("adminAccountTotal").textContent = String(summary.total);
+      document.getElementById("adminAccountActive").textContent = String(summary.active);
+      document.getElementById("adminAccountSuspended").textContent = String(summary.suspended);
+    } catch (error) {
+      document.getElementById("adminAccountTotal").textContent = "Unavailable";
+      showToast(error.message || "Could not load account totals.");
+    }
+  }
+
+  async function loadAdminAccountActions() {
+    const body = document.getElementById("adminAccountActionsBody");
+    if (!body || currentPage !== "admin") return;
+    body.innerHTML = '<tr><td colspan="5" class="module-empty">Loading account management history…</td></tr>';
+    try {
+      const result = await apiRequest("/api/admin/account-actions");
+      if (currentPage !== "admin") return;
+      const labels = {
+        suspend: "Account suspended",
+        reactivate: "Account reactivated",
+        edit: "Customer details edited",
+        password_reset: "Password reset requested",
+        delete: "Account deleted"
+      };
+      body.innerHTML = result.actions.length
+        ? result.actions.map((action) => `<tr><td>${escapeHtml(labels[action.actionType] || action.actionType)}</td><td>${escapeHtml(action.targetAccountNumber)}</td><td>${escapeHtml(action.adminEmail)}</td><td>${escapeHtml((action.details?.fields || []).join(", ") || "—")}</td><td>${escapeHtml(formatDateTime(action.createdAt))}</td></tr>`).join("")
+        : '<tr><td colspan="5" class="module-empty">No account management actions yet.</td></tr>';
+    } catch (error) {
+      body.innerHTML = `<tr><td colspan="5" class="module-empty">${escapeHtml(error.message || "Could not load account management history.")}</td></tr>`;
+      showToast(error.message || "Could not load account management history.");
     }
   }
 
@@ -500,6 +546,11 @@ import { MOBILE_MONEY_NETWORKS, WITHDRAWAL_BANKS } from "./withdrawals.js";
 
   function renderAdminControl() {
     dynamic.innerHTML = `<div class="dynamic-heading"><p class="eyebrow">ADMINISTRATOR</p><h1>Master control</h1><p>Manage customer accounts and in-app ledger entries.</p></div><div class="account-notice"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>These are in-app ledger entries, not real money movement. Deposits create a completed incoming transaction. Transfers debit the source and credit the destination together; insufficient balances are rejected.</div><div class="admin-control-grid"><article class="panel module-panel"><h2>Create a customer account</h2><p>The customer receives a one-time email code to set their own password.</p><form class="module-form" data-admin-form="create-account"><label class="field"><span>Customer full name</span><input class="input-control" name="fullName" minlength="3" maxlength="100" autocomplete="name" required></label><label class="field"><span>Customer email</span><input class="input-control" name="email" type="email" maxlength="254" autocomplete="email" required></label><button class="button button-primary" type="submit">Create account and invite</button></form></article><article class="panel module-panel"><h2>Internal ledger action</h2><p>All amounts are entered in USD; the account balance is stored in USD cents.</p><form class="module-form" data-admin-form="ledger"><label class="field"><span>Action</span><select class="input-control admin-operation-select" name="type" required><option value="deposit">Deposit / credit one account</option><option value="transfer">Transfer between customer accounts</option></select></label><label class="field" id="adminSourceField" hidden><span>Source account number</span><input class="input-control" name="sourceAccountNumber" inputmode="numeric" pattern="[0-9]{12}" maxlength="12" placeholder="12-digit account number"></label><label class="field"><span>Destination account number</span><input class="input-control" name="destinationAccountNumber" inputmode="numeric" pattern="[0-9]{12}" maxlength="12" placeholder="12-digit account number" required></label><label class="field"><span>Amount (USD)</span><input class="input-control" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required></label><label class="field"><span>Audit note (optional)</span><input class="input-control" name="note" maxlength="200" placeholder="Reason for this entry"></label><button class="button button-primary" type="submit">Review ledger action</button></form></article></div><article class="panel module-panel admin-accounts-panel"><div class="panel-heading"><div><h2>Customer accounts</h2><p>Search by name, email, or account number.</p></div><form class="admin-search-form" data-admin-form="search"><input class="input-control" id="adminAccountSearch" name="search" maxlength="80" placeholder="Search accounts" aria-label="Search accounts"><button class="button button-outline" type="submit">Search</button></form></div><div class="transaction-table-wrap"><table class="module-table admin-table"><thead><tr><th>CUSTOMER</th><th>ACCOUNT</th><th>BALANCE</th><th>CREATED</th><th>ACTION</th></tr></thead><tbody id="adminAccountsBody"><tr><td colspan="5" class="module-empty">Loading accounts…</td></tr></tbody></table></div><div class="transactions-pager"><span id="adminAccountsRange" aria-live="polite">Loading…</span><div><button class="button button-outline" id="adminAccountsPrevious" type="button" data-admin-offset="-25">Previous</button><button class="button button-outline" id="adminAccountsNext" type="button" data-admin-offset="25">Next</button></div></div></article><article class="panel module-panel admin-audit-panel"><div class="panel-heading"><div><h2>Administrator audit history</h2><p>Recent account creation and in-app ledger changes.</p></div></div><div class="transaction-table-wrap"><table class="module-table admin-table"><thead><tr><th>ACTION</th><th>AMOUNT</th><th>ADMIN</th><th>NOTE</th><th>DATE</th></tr></thead><tbody id="adminAuditBody"><tr><td colspan="5" class="module-empty">Loading administrator activity…</td></tr></tbody></table></div></article>`;
+    dynamic.querySelector(".dynamic-heading").insertAdjacentHTML("afterend", `<article class="panel admin-account-summary"><div><span class="stat-label">Total accounts created</span><strong id="adminAccountTotal">Loading…</strong></div><div><span class="stat-label">Active</span><strong id="adminAccountActive">—</strong></div><div><span class="stat-label">Suspended</span><strong id="adminAccountSuspended">—</strong></div></article>`);
+    const accountsTable = dynamic.querySelector(".admin-accounts-panel thead tr");
+    accountsTable.innerHTML = "<th>CUSTOMER</th><th>ACCOUNT</th><th>BALANCE</th><th>CREATED</th><th>STATUS</th><th>ACTIONS</th>";
+    dynamic.querySelector("#adminAccountsBody").innerHTML = '<tr><td colspan="6" class="module-empty">Loading accounts…</td></tr>';
+    dynamic.querySelector(".admin-audit-panel").insertAdjacentHTML("afterend", `<article class="panel module-panel admin-account-actions-panel"><div class="panel-heading"><div><h2>Account management history</h2><p>Recent changes made to customer accounts.</p></div></div><div class="transaction-table-wrap"><table class="module-table admin-table"><thead><tr><th>ACTION</th><th>ACCOUNT</th><th>ADMIN</th><th>DETAILS</th><th>DATE</th></tr></thead><tbody id="adminAccountActionsBody"><tr><td colspan="5" class="module-empty">Loading account management history…</td></tr></tbody></table></div></article>`);
     const searchForm = dynamic.querySelector('[data-admin-form="search"]');
     searchForm.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -520,7 +571,9 @@ import { MOBILE_MONEY_NETWORKS, WITHDRAWAL_BANKS } from "./withdrawals.js";
     });
     adminAccountsOffset = 0;
     void loadAdminAccounts(0);
+    void loadAdminSummary();
     void loadAdminAudit();
+    void loadAdminAccountActions();
   }
 
   function renderAdminSetup() {
@@ -646,6 +699,120 @@ import { MOBILE_MONEY_NETWORKS, WITHDRAWAL_BANKS } from "./withdrawals.js";
     } finally {
       button.disabled = false;
     }
+  }
+
+  function openAdminAccountEditor(accountId) {
+    const account = adminAccountsById.get(accountId);
+    if (!account || account.isAdmin) return;
+    const dialog = document.createElement("dialog");
+    dialog.className = "admin-account-edit-dialog";
+    dialog.innerHTML = `<form class="module-form" data-admin-form="edit-account"><div class="panel-heading"><div><h2>Edit customer details</h2><p>${escapeHtml(account.email)} · ${escapeHtml(account.accountNumber)}</p></div></div><label class="field"><span>Full name</span><input class="input-control" name="fullName" minlength="3" maxlength="100" required></label><label class="field"><span>Phone number</span><input class="input-control" name="phone" type="tel" maxlength="24" placeholder="Optional"></label><label class="field"><span>Country</span><select class="input-control" name="country" required><option>Ghana</option><option>Nigeria</option><option>United States</option><option>United Kingdom</option><option>Other</option></select></label><div class="admin-dialog-actions"><button class="button button-outline" type="button" data-admin-edit-cancel>Cancel</button><button class="button button-primary" type="submit">Save changes</button></div></form>`;
+    const form = dialog.querySelector("form");
+    form.dataset.userId = account.id;
+    form.elements.namedItem("fullName").value = account.fullName;
+    form.elements.namedItem("phone").value = account.phone || "";
+    form.elements.namedItem("country").value = account.country || "Ghana";
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dynamic.append(dialog);
+    dialog.showModal();
+  }
+
+  async function submitAdminAccountEdit(form) {
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      await apiRequest(`/api/admin/accounts/${encodeURIComponent(form.dataset.userId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          action: "edit",
+          fullName: form.elements.namedItem("fullName").value,
+          phone: form.elements.namedItem("phone").value,
+          country: form.elements.namedItem("country").value
+        })
+      });
+      form.closest("dialog").close();
+      showToast("Customer details updated.");
+      await Promise.all([
+        loadAdminAccounts(adminAccountsOffset),
+        loadAdminAccountActions()
+      ]);
+    } catch (error) {
+      showToast(error.message || "Customer details could not be updated.");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function changeAdminAccountStatus(button) {
+    const account = adminAccountsById.get(button.dataset.adminStatus);
+    if (!account) return;
+    const action = button.dataset.nextStatus;
+    const prompt = action === "suspend"
+      ? `Suspend ${account.fullName}'s account? Their active sessions will end and they will not be able to sign in.`
+      : `Reactivate ${account.fullName}'s account? They will be able to sign in again.`;
+    if (!window.confirm(prompt)) return;
+    button.disabled = true;
+    try {
+      await apiRequest(`/api/admin/accounts/${encodeURIComponent(account.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ action })
+      });
+      showToast(action === "suspend" ? "Customer account suspended." : "Customer account reactivated.");
+      await Promise.all([
+        loadAdminAccounts(adminAccountsOffset),
+        loadAdminSummary(),
+        loadAdminAccountActions()
+      ]);
+    } catch (error) {
+      showToast(error.message || "The account status could not be changed.");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function requestAdminCustomerPasswordReset(button) {
+    const account = adminAccountsById.get(button.dataset.adminPasswordReset);
+    if (!account || !window.confirm(`Email a password reset code to ${account.email}?`)) return;
+    button.disabled = true;
+    try {
+      await apiRequest(`/api/admin/accounts/${encodeURIComponent(account.id)}/password-reset`, {
+        method: "POST",
+        body: "{}"
+      });
+      showToast("Password reset code emailed to the customer.");
+      await loadAdminAccountActions();
+    } catch (error) {
+      showToast(error.message || "The password reset email could not be sent.");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function deleteAdminCustomerAccount(button) {
+    const account = adminAccountsById.get(button.dataset.adminDelete);
+    if (!account) return;
+    const confirmation = window.prompt(
+      `Permanently delete ${account.fullName} (${account.accountNumber}) and their profile, transactions, requests, tickets, and sessions?\n\nType DELETE to confirm.`
+    );
+    if (confirmation !== "DELETE") return;
+    button.disabled = true;
+    try {
+      await apiRequest(`/api/admin/accounts/${encodeURIComponent(account.id)}`, {
+        method: "DELETE"
+      });
+      showToast("Customer account and associated records deleted.");
+      await Promise.all([loadAdminSummary(), loadAdminAccountActions()]);
+      const lastAccountOffset = Math.floor(Math.max(0, accountCountFromRange() - 1) / 25) * 25;
+      await loadAdminAccounts(Math.min(adminAccountsOffset, lastAccountOffset));
+    } catch (error) {
+      showToast(error.message || "The customer account could not be deleted.");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function accountCountFromRange() {
+    return Number(document.getElementById("adminAccountTotal")?.textContent) || 0;
   }
 
   function renderModule(page) {
@@ -1365,6 +1532,36 @@ import { MOBILE_MONEY_NETWORKS, WITHDRAWAL_BANKS } from "./withdrawals.js";
       return;
     }
 
+    const editButton = target.closest("[data-admin-edit]");
+    if (editButton) {
+      openAdminAccountEditor(editButton.dataset.adminEdit);
+      return;
+    }
+
+    const editCancelButton = target.closest("[data-admin-edit-cancel]");
+    if (editCancelButton) {
+      editCancelButton.closest("dialog").close();
+      return;
+    }
+
+    const statusButton = target.closest("[data-admin-status]");
+    if (statusButton) {
+      await changeAdminAccountStatus(statusButton);
+      return;
+    }
+
+    const passwordResetButton = target.closest("[data-admin-password-reset]");
+    if (passwordResetButton) {
+      await requestAdminCustomerPasswordReset(passwordResetButton);
+      return;
+    }
+
+    const deleteButton = target.closest("[data-admin-delete]");
+    if (deleteButton) {
+      await deleteAdminCustomerAccount(deleteButton);
+      return;
+    }
+
     const accountPager = target.closest("[data-admin-offset]");
     if (accountPager) {
       void loadAdminAccounts(Math.max(0, adminAccountsOffset + Number(accountPager.dataset.adminOffset)));
@@ -1428,6 +1625,7 @@ import { MOBILE_MONEY_NETWORKS, WITHDRAWAL_BANKS } from "./withdrawals.js";
       if (form.dataset.adminForm === "create-account") await submitAdminAccount(form);
       else if (form.dataset.adminForm === "ledger") await submitAdminLedger(form);
       else if (form.dataset.adminForm === "bootstrap") await confirmAdminSetup(form);
+      else if (form.dataset.adminForm === "edit-account") await submitAdminAccountEdit(form);
       return;
     }
     if (!form.matches("[data-module-form]")) return;

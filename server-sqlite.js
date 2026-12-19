@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { createEmailDelivery } from "./email-delivery.js";
 import { getGhanaCardLastFour } from "./ghana-card.js";
+import { validateAdminCustomerUpdate } from "./admin-account-management.js";
 import { applySqliteCustomerTransfer, CustomerTransferError, transferAmountToUsdCents } from "./customer-transfers.js";
 import { validateFinancialRequest } from "./financial-requests.js";
 import { validateWithdrawalAttempt } from "./withdrawals.js";
@@ -16,6 +17,7 @@ import { validateSupportAttachments } from "./support-attachments.js";
 import { getUsdGhsRate, registerExchangeRateRoute } from "./exchange-rates.js";
 import {
   migrateCompletedFinancialRequestsSchema,
+  migrateAccountManagementSchema,
   migrateGhanaCardLastFourSchema,
   migrateNotificationLedgerSchema
 } from "./sqlite-migrations.js";
@@ -60,6 +62,7 @@ database.exec(`
     account_number TEXT NOT NULL UNIQUE,
     balance_usd_cents INTEGER NOT NULL DEFAULT 0 CHECK (balance_usd_cents >= 0),
     currency TEXT NOT NULL DEFAULT 'USD' CHECK (currency IN ('USD', 'GHS')),
+    account_status TEXT NOT NULL DEFAULT 'active' CHECK (account_status IN ('active', 'suspended')),
     onboarding_complete INTEGER NOT NULL DEFAULT 1 CHECK (onboarding_complete IN (0, 1)),
     created_at TEXT NOT NULL,
     last_login_at TEXT,
@@ -151,6 +154,17 @@ database.exec(`
       OR (action_type = 'transfer' AND amount_usd_cents > 0 AND source_user_id IS NOT NULL)
     )
   );
+  CREATE TABLE IF NOT EXISTS admin_account_actions (
+    id TEXT PRIMARY KEY,
+    admin_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    target_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    target_account_number TEXT NOT NULL,
+    action_type TEXT NOT NULL CHECK (
+      action_type IN ('suspend', 'reactivate', 'edit', 'password_reset', 'delete')
+    ),
+    details TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+  );
   CREATE INDEX IF NOT EXISTS sessions_user_id_idx ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS transactions_user_date_idx ON transactions(user_id, created_at);
   CREATE INDEX IF NOT EXISTS tickets_user_date_idx ON support_tickets(user_id, created_at);
@@ -162,10 +176,12 @@ database.exec(`
   CREATE INDEX IF NOT EXISTS password_reset_tokens_expiry_idx ON password_reset_tokens(expires_at);
   CREATE INDEX IF NOT EXISTS admin_bootstrap_tokens_expiry_idx ON admin_bootstrap_tokens(expires_at);
   CREATE INDEX IF NOT EXISTS admin_ledger_actions_created_idx ON admin_ledger_actions(created_at DESC);
+  CREATE INDEX IF NOT EXISTS admin_account_actions_created_idx ON admin_account_actions(created_at DESC);
 `);
 migrateNotificationLedgerSchema(database);
 migrateCompletedFinancialRequestsSchema(database);
 migrateGhanaCardLastFourSchema(database);
+migrateAccountManagementSchema(database);
 const onboardingColumns = new Set(database.prepare("PRAGMA table_info(users)").all().map((column) => column.name));
 if (!onboardingColumns.has("onboarding_complete")) {
   database.exec("ALTER TABLE users ADD COLUMN onboarding_complete INTEGER NOT NULL DEFAULT 1 CHECK (onboarding_complete IN (0, 1))");
@@ -356,7 +372,8 @@ function userFromRow(row) {
     currency: row.currency,
     createdAt: row.created_at,
     lastLoginAt: row.last_login_at,
-    passwordChangedAt: row.password_changed_at
+    passwordChangedAt: row.password_changed_at,
+    accountStatus: row.account_status || "active"
   };
 }
 
@@ -424,6 +441,11 @@ function requireAuth(req, res, next) {
   }
   req.user = user;
   req.sessionTokenHash = tokenHash;
+  if (user.accountStatus === "suspended") {
+    clearSessionCookie(res);
+    res.status(403).json({ error: "This account is suspended. Contact support for assistance." });
+    return;
+  }
   next();
 }
 
@@ -600,8 +622,10 @@ app.get("/api/admin/accounts", requireAuth, requireAdmin, (req, res) => {
   }
   const pattern = `%${search}%`;
   const accounts = database.prepare(
-    `SELECT id, email, full_name AS fullName, account_number AS accountNumber,
-       balance_usd_cents AS balanceUsdCents, currency,
+    `SELECT id, email, full_name AS fullName, phone, country,
+       account_number AS accountNumber,
+       balance_usd_cents AS balanceUsdCents, currency, account_status AS accountStatus,
+       EXISTS (SELECT 1 FROM admin_users WHERE admin_users.user_id = users.id) AS isAdmin,
        onboarding_complete AS onboardingComplete, created_at AS createdAt
      FROM users
      WHERE ? = '' OR email LIKE ? COLLATE NOCASE OR full_name LIKE ? COLLATE NOCASE OR account_number LIKE ?
@@ -611,7 +635,29 @@ app.get("/api/admin/accounts", requireAuth, requireAdmin, (req, res) => {
     `SELECT COUNT(*) AS count FROM users
      WHERE ? = '' OR email LIKE ? COLLATE NOCASE OR full_name LIKE ? COLLATE NOCASE OR account_number LIKE ?`
   ).get(search, pattern, pattern, pattern).count;
-  res.json({ accounts, total });
+  const accountCount = database.prepare("SELECT COUNT(*) AS count FROM users").get().count;
+  res.json({ accounts, total, accountCount });
+});
+
+app.get("/api/admin/summary", requireAuth, requireAdmin, (_req, res) => {
+  const counts = database.prepare(
+    `SELECT COUNT(*) AS total,
+       SUM(CASE WHEN account_status = 'active' THEN 1 ELSE 0 END) AS active,
+       SUM(CASE WHEN account_status = 'suspended' THEN 1 ELSE 0 END) AS suspended
+     FROM users`
+  ).get();
+  res.json({ total: counts.total, active: counts.active || 0, suspended: counts.suspended || 0 });
+});
+
+app.get("/api/admin/account-actions", requireAuth, requireAdmin, (_req, res) => {
+  const actions = database.prepare(
+    `SELECT actions.target_account_number AS targetAccountNumber, actions.action_type AS actionType,
+       actions.details, actions.created_at AS createdAt, admin.email AS adminEmail
+     FROM admin_account_actions AS actions
+     JOIN users AS admin ON admin.id = actions.admin_user_id
+     ORDER BY actions.created_at DESC LIMIT 50`
+  ).all().map((action) => ({ ...action, details: JSON.parse(action.details) }));
+  res.json({ actions });
 });
 
 app.get("/api/admin/audit", requireAuth, requireAdmin, (req, res) => {
@@ -716,6 +762,192 @@ app.post("/api/admin/accounts/:userId/invitation", rateLimit(10, 15 * 60 * 1000)
     console.error("Could not resend a customer account setup email.", { message: error.message });
     res.status(502).json({ error: "The account exists, but its setup email could not be delivered. Try again later." });
     return;
+  }
+  res.json({ ok: true });
+});
+
+app.patch("/api/admin/accounts/:userId", requireAuth, requireAdmin, (req, res) => {
+  const user = database.prepare(
+    `SELECT users.id, users.account_number, users.account_status,
+       EXISTS (SELECT 1 FROM admin_users WHERE admin_users.user_id = users.id) AS isAdmin
+     FROM users WHERE users.id = ?`
+  ).get(req.params.userId);
+  if (!user) {
+    res.status(404).json({ error: "That account could not be found." });
+    return;
+  }
+  if (user.isAdmin) {
+    res.status(409).json({ error: "Administrator accounts cannot be changed here." });
+    return;
+  }
+
+  const action = req.body.action;
+  const now = new Date().toISOString();
+  let actionType;
+  let details;
+  if (action === "suspend" || action === "reactivate") {
+    const accountStatus = action === "suspend" ? "suspended" : "active";
+    if (user.account_status === accountStatus) {
+      res.json({ ok: true, accountStatus });
+      return;
+    }
+    actionType = action;
+    details = { accountStatus };
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      database.prepare("UPDATE users SET account_status = ? WHERE id = ?").run(accountStatus, user.id);
+      if (action === "suspend") {
+        database.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id);
+      }
+      database.prepare(
+        `INSERT INTO admin_account_actions
+          (id, admin_user_id, target_user_id, target_account_number, action_type, details, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).run(randomUUID(), req.user.id, user.id, user.account_number, actionType, JSON.stringify(details), now);
+      database.exec("COMMIT");
+    } catch (error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
+    res.json({ ok: true, accountStatus });
+    return;
+  }
+
+  if (action !== "edit") {
+    res.status(400).json({ error: "Choose a supported account action." });
+    return;
+  }
+  const validation = validateAdminCustomerUpdate(req.body);
+  if (validation.error) {
+    res.status(400).json({ error: validation.error });
+    return;
+  }
+  const updated = validation.details;
+  details = { fields: ["fullName", "phone", "country"] };
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    database.prepare(
+      `UPDATE users SET full_name = ?, first_name = ?, last_name = ?, phone = ?, country = ?
+       WHERE id = ?`
+    ).run(updated.fullName, updated.firstName, updated.lastName, updated.phone, updated.country, user.id);
+    database.prepare(
+      `INSERT INTO admin_account_actions
+        (id, admin_user_id, target_user_id, target_account_number, action_type, details, created_at)
+       VALUES (?, ?, ?, ?, 'edit', ?, ?)`
+    ).run(randomUUID(), req.user.id, user.id, user.account_number, JSON.stringify(details), now);
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+  res.json({ ok: true });
+});
+
+app.post("/api/admin/accounts/:userId/password-reset", rateLimit(10, 15 * 60 * 1000), requireAuth, requireAdmin, async (req, res) => {
+  if (!emailDelivery.isConfigured) {
+    res.status(503).json({ error: "Password reset email is unavailable until email delivery is configured." });
+    return;
+  }
+  const user = database.prepare(
+    `SELECT users.id, users.email, users.account_number,
+       EXISTS (SELECT 1 FROM admin_users WHERE admin_users.user_id = users.id) AS isAdmin
+     FROM users WHERE users.id = ?`
+  ).get(req.params.userId);
+  if (!user) {
+    res.status(404).json({ error: "That account could not be found." });
+    return;
+  }
+  if (user.isAdmin) {
+    res.status(409).json({ error: "Administrator passwords cannot be reset from customer management." });
+    return;
+  }
+
+  const { token, tokenHash } = createPasswordResetToken();
+  const createdAt = new Date();
+  const now = createdAt.toISOString();
+  const expiresAt = new Date(createdAt.getTime() + PASSWORD_RESET_TOKEN_TTL_MS).toISOString();
+  database.prepare("DELETE FROM password_reset_tokens WHERE user_id = ? OR expires_at <= ?")
+    .run(user.id, now);
+  database.prepare(
+    "INSERT INTO password_reset_tokens (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)"
+  ).run(tokenHash, user.id, now, expiresAt);
+  try {
+    const delivery = await emailDelivery.send({
+      to: user.email,
+      subject: "Your GITB password reset code",
+      text: `An administrator requested a password reset for your GITB account. Use this one-time code to set a new password:\n\n${token}\n\nThe code expires in 30 minutes. If you did not expect this, contact support.`
+    });
+    if (!delivery.sent) throw new Error("The email provider did not accept the password reset message.");
+  } catch (error) {
+    database.prepare("DELETE FROM password_reset_tokens WHERE token_hash = ?").run(tokenHash);
+    console.error("Could not send an administrator-requested password reset email.", { message: error.message });
+    res.status(502).json({ error: "The password reset email could not be delivered. Try again later." });
+    return;
+  }
+  database.prepare(
+    `INSERT INTO admin_account_actions
+      (id, admin_user_id, target_user_id, target_account_number, action_type, details, created_at)
+     VALUES (?, ?, ?, ?, 'password_reset', '{}', ?)`
+  ).run(randomUUID(), req.user.id, user.id, user.account_number, new Date().toISOString());
+  res.json({ ok: true });
+});
+
+app.delete("/api/admin/accounts/:userId", requireAuth, requireAdmin, (req, res) => {
+  const user = database.prepare(
+    `SELECT users.id, users.account_number,
+       EXISTS (SELECT 1 FROM admin_users WHERE admin_users.user_id = users.id) AS isAdmin
+     FROM users WHERE users.id = ?`
+  ).get(req.params.userId);
+  if (!user) {
+    res.status(404).json({ error: "That account could not be found." });
+    return;
+  }
+  if (user.id === req.user.id || user.isAdmin) {
+    res.status(409).json({ error: "Administrator accounts cannot be deleted here." });
+    return;
+  }
+
+  const attachmentRows = database.prepare(
+    "SELECT attachments FROM support_tickets WHERE user_id = ?"
+  ).all(user.id);
+  const attachmentPaths = attachmentRows.flatMap((row) => JSON.parse(row.attachments))
+    .map((attachment) => {
+      if (typeof attachment.storageKey !== "string") {
+        throw new Error("A support attachment has invalid stored metadata.");
+      }
+      const filePath = resolve(SUPPORT_ATTACHMENT_DIR, attachment.storageKey);
+      if (!filePath.startsWith(`${SUPPORT_ATTACHMENT_DIR}${sep}`)) {
+        throw new Error("A support attachment path is outside the private attachment directory.");
+      }
+      return filePath;
+    });
+  const now = new Date().toISOString();
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    database.prepare(
+      `INSERT INTO admin_account_actions
+        (id, admin_user_id, target_user_id, target_account_number, action_type, details, created_at)
+       VALUES (?, ?, ?, ?, 'delete', '{}', ?)`
+    ).run(randomUUID(), req.user.id, user.id, user.account_number, now);
+    database.prepare("DELETE FROM users WHERE id = ?").run(user.id);
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+  for (const filePath of attachmentPaths) {
+    try {
+      unlinkSync(filePath);
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        console.error("Customer account was deleted, but a private support attachment could not be removed.", {
+          accountNumber: user.account_number,
+          message: error.message
+        });
+        res.status(500).json({ error: "The account was deleted, but private attachment cleanup failed. Contact support." });
+        return;
+      }
+    }
   }
   res.json({ ok: true });
 });
@@ -1026,6 +1258,10 @@ app.post("/api/auth/login", rateLimit(10, 15 * 60 * 1000), async (req, res) => {
   const userRow = identity ? getUserByIdentity(identity) : null;
   if (!userRow || !(await bcrypt.compare(password, userRow.password_hash))) {
     res.status(401).json({ error: "Email/account number or password is incorrect." });
+    return;
+  }
+  if (userRow.account_status === "suspended") {
+    res.status(403).json({ error: "This account is suspended. Contact support for assistance." });
     return;
   }
   const now = new Date().toISOString();
