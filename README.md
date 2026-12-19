@@ -23,7 +23,7 @@ The app can use Supabase Auth and Postgres while keeping all Supabase keys on th
 1. For an existing Supabase project that already has the application's base schema, run the available updates in order: [customer internal transfers](./supabase/migrations/20261216190000_customer_internal_transfers.sql), [Ghana Card last-four](./supabase/migrations/20261216220000_ghana_card_last_four.sql), [notification wording](./supabase/migrations/20261217130000_remove_simulated_notification_wording.sql), [admin account management](./supabase/migrations/20261218230000_admin_account_management.sql), [admin ledger actions](./supabase/migrations/20261219000000_admin_ledger_actions.sql), [admin ledger notification type](./supabase/migrations/20261219001000_admin_ledger_notification_type.sql), and [admin ledger actor notifications](./supabase/migrations/20261219002000_admin_ledger_actor_notification.sql). The base-schema and earlier feature migrations are not present in this checkout, so it cannot initialize a new Supabase project by itself. Pushing application code does not apply these SQL updates; apply all admin ledger migrations before using administrator deposits or transfers.
 2. Copy `.env.example` to `.env`. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY`), and `SUPABASE_SECRET_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`) using the values from your project settings. Set `ADMIN_BOOTSTRAP_EMAIL` to the administrator email. Keep the secret/service-role key private; never put it in browser code or commit `.env`.
 3. Before switching backends, import existing local accounts and records with `npm run migrate:supabase`. The import is safe to rerun. Existing sessions are not copied.
-4. Set `STORAGE_BACKEND=supabase` in `.env`, then restart `npm run dev`. The `/api/health` endpoint reports whether the Supabase schema is reachable.
+4. Set `STORAGE_BACKEND=supabase` in `.env`, then restart `npm run dev`. `/api/health` is a fast process-liveness check; `/api/ready` checks whether the Supabase schema is reachable.
 
 Imported users keep their current passwords: the migration keeps their existing bcrypt hash in a server-only table until their first successful sign-in. On that sign-in, the API upgrades the password to Supabase Auth and removes the legacy hash. Imported users must sign in again because local sessions are not migrated.
 
@@ -78,11 +78,11 @@ Web Service settings:
 
 - Build command: `npm ci && npm run build`
 - Start command: `npm start`
-- Health check: `/api/health`
+- Health check: `/api/health` (fast liveness check; does not depend on Supabase response time)
 
 Static Site settings:
 
 - Build command: `npm ci && npm run build`
 - Publish directory: `dist`
 
-Add `gitbglobal.com` to the Static Site in Render, then configure DNS to the values Render provides. Verify `https://gitbglobal.com/api/health` reports `{"ok":true,"backend":"supabase"}`. The static frontend keeps its existing same-origin API paths, with `/api/*` rewritten to the Express service.
+Add `gitbglobal.com` to the Static Site in Render, then configure DNS to the values Render provides. Verify `https://gitbglobal.com/api/health` reports `{"ok":true,"backend":"supabase"}` and `https://gitbglobal.com/api/ready` reports whether the Supabase schema is reachable. The static frontend keeps its existing same-origin API paths, with `/api/*` rewritten to the Express service.

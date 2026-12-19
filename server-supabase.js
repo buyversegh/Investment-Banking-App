@@ -420,7 +420,11 @@ async function sendAccountSetupEmail(profile) {
   if (!delivery.sent) throw new Error("The email provider did not accept the account setup message.");
 }
 
-app.get("/api/health", async (_req, res) => {
+app.get("/api/health", (_req, res) => {
+  res.json({ ok: true, backend: "supabase" });
+});
+
+app.get("/api/ready", async (_req, res) => {
   const [profileCheck, passwordResetCheck, adminCheck, accountActionsCheck] = await Promise.all([
     admin.from("profiles").select("id,account_status").limit(1),
     admin.from("password_reset_tokens").select("token_hash").limit(1),
@@ -429,7 +433,7 @@ app.get("/api/health", async (_req, res) => {
   ]);
   const error = profileCheck.error || passwordResetCheck.error || adminCheck.error || accountActionsCheck.error;
   if (error) {
-    console.error("Supabase health check failed.", { code: error.code, message: error.message });
+    console.error("Supabase readiness check failed.", { code: error.code, message: error.message });
     res.status(503).json({ ok: false, error: "Supabase is unavailable or its schema has not been applied." });
     return;
   }
