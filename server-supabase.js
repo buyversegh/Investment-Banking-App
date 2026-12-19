@@ -1054,6 +1054,20 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
       res.status(409).json({ error: "This action cannot move money to or from a suspended account." });
       return;
     }
+    if (ledgerError.code === "23514" && message.includes("notifications")
+      && message.includes("related_type")) {
+      res.status(503).json({
+        error: "The Supabase notification schema needs updating. Apply the latest database migration and retry."
+      });
+      return;
+    }
+    if (ledgerError.code === "PGRST202" || ledgerError.code === "42883"
+      || /admin_apply_ledger_action.*does not exist/i.test(message)) {
+      res.status(503).json({
+        error: "The admin ledger migration is missing from Supabase. Apply the latest database migration and retry."
+      });
+      return;
+    }
     databaseError(ledgerError, "Could not apply the internal ledger action");
   }
   res.json({ ok: true, actionId });
