@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#123fce">
     <meta name="description" content="A responsive customer account dashboard for Ghana Investment Trust Bank.">
     <title>Sign in · Ghana Investment Trust Bank</title>
+    <link rel="icon" type="image/png" href="/brand/favicon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -14,19 +15,15 @@
   <body>
     <div class="session-loading" id="sessionLoading" role="status" aria-label="Checking your account session">
       <div class="session-preloader" aria-hidden="true">
-        <div class="session-preloader-mark">
-          <span class="session-preloader-ring"></span>
-          <span class="session-preloader-core"><svg viewBox="0 0 64 72"><path d="M32 3 6 15v20c0 17 11 28 26 34 15-6 26-17 26-34V15L32 3Zm0 10 17 8v14c0 12-6 20-17 25V13Z" fill="currentColor"/><path d="M15 22h17v37C21 54 15 46 15 35V22Z" fill="#1763d1"/></svg></span>
-        </div>
-        <div class="session-preloader-wordmark"><strong>GITB</strong><span>GHANA INVESTMENT TRUST BANK</span></div>
-        <span class="session-preloader-progress"><span></span></span>
+        <img class="session-preloader-logo" src="/brand/itb-emblem.png" alt="">
+        <span class="session-preloader-ring"></span>
       </div>
     </div>
     <section class="auth-shell" id="authScreen" aria-label="Online banking sign in" hidden>
       <div class="auth-card">
         <header class="auth-header">
-          <div class="auth-emblem"><svg viewBox="0 0 64 72" aria-hidden="true"><path d="M32 3 6 15v20c0 17 11 28 26 34 15-6 26-17 26-34V15L32 3Zm0 10 17 8v14c0 12-6 20-17 25V13Z" fill="currentColor"/><path d="M15 22h17v37C21 54 15 46 15 35V22Z" fill="#1763d1"/></svg></div>
-          <h1>Ghana Investment Trust Bank</h1>
+          <img class="auth-logo" src="/brand/itb-emblem.png" alt="">
+          <h1 class="sr-only">Ghana Investment Trust Bank</h1>
           <p>Online Banking</p>
         </header>
         <div class="auth-body">
@@ -85,10 +82,7 @@
     <div class="app-shell" id="appShell" aria-busy="true" inert hidden>
       <aside class="sidebar" id="sidebar" aria-label="Main navigation">
         <a class="brand" href="#" data-page="dashboard" aria-label="Ghana Investment Trust Bank dashboard">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none"><path d="M5 12.5 16 6l11 6.5M7.5 13v11m5.7-11v11m5.6-11v11m5.7-11v11M5 26h22M4 13h24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </span>
-          <span class="brand-copy"><strong>GITB</strong><small>Ghana Investment<br>Trust Bank</small></span>
+          <img class="brand-logo" src="/brand/itb-emblem.png" alt="">
         </a>
 
         <div class="sidebar-label">WORKSPACE</div>
