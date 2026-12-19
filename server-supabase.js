@@ -1046,6 +1046,14 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
       res.status(409).json({ error: "This ledger submission key was already used for a different action." });
       return;
     }
+    if (message.includes("balance_limit")) {
+      res.status(409).json({ error: "This action would exceed the supported account balance limit." });
+      return;
+    }
+    if (message.includes("account_suspended")) {
+      res.status(409).json({ error: "This action cannot move money to or from a suspended account." });
+      return;
+    }
     databaseError(ledgerError, "Could not apply the internal ledger action");
   }
   res.json({ ok: true, actionId });
