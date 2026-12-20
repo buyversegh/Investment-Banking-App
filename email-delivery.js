@@ -27,14 +27,21 @@ function escapeHtml(value) {
 
 export function createNotificationEmail({ title, message }) {
   const cleanTitle = cleanEmailText(title);
-  const cleanMessage = cleanEmailText(message);
+  const isLedgerUpdate = /Internal ledger update only|GITB administrator/i.test(String(message || ""));
+  const emailMessage = String(message || "")
+    .replace(/\s+by (?:the )?GITB administrator\b/gi, "")
+    .replace(/\s*Internal ledger update only\.?/gi, "");
+  const normalizedMessage = cleanEmailText(emailMessage);
+  const cleanMessage = normalizedMessage && !/[.!?]$/.test(normalizedMessage)
+    ? `${normalizedMessage}.`
+    : normalizedMessage;
   const amount = cleanMessage.match(/\bUSD \$[0-9]+\.[0-9]{2}\b/)?.[0];
   const reference = cleanMessage.match(/\bReference\s+([A-Za-z0-9-]+)/i)?.[1];
-  const ledgerNotice = /Internal ledger update only/i.test(cleanMessage)
-    ? '<p style="margin:22px 0 0;padding:14px 16px;border-radius:8px;background:#f1f7f5;color:#36534c;font-size:13px;line-height:20px">This is an in-app ledger update only. No funds moved through an external bank or payment provider.</p>'
+  const ledgerNotice = isLedgerUpdate
+    ? '<p style="margin:22px 0 0;padding:14px 16px;border-radius:8px;background:#f1f7f5;color:#36534c;font-size:13px;line-height:20px">This email confirms a balance update in your GITB app account; it is not a receipt for a bank transfer.</p>'
     : "";
   const text = cleanEmailText(
-    `${cleanTitle}\n\n${cleanMessage}\n\nReview account activity at https://gitbglobal.com/. Never share your password or verification codes by email.`
+    `${cleanTitle}\n\n${cleanMessage}\n\n${isLedgerUpdate ? "This confirms a balance update in your GITB app account, not a bank transfer receipt. " : ""}Review account activity at https://gitbglobal.com/. Never share your password or verification codes by email.`
   );
   const html = `<!doctype html>
 <html lang="en">

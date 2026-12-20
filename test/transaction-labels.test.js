@@ -61,7 +61,9 @@ test("creates branded notification email with a safe HTML body and plain-text fa
   assert.match(requestBody.html, /USD \$32\.00/);
   assert.match(requestBody.html, /6D2A88B5/);
   assert.match(requestBody.html, /Ghana Investment Trust Bank/);
-  assert.match(requestBody.html, /in-app ledger update only/i);
+  assert.match(requestBody.html, /balance update in your GITB app account/i);
+  assert.doesNotMatch(requestBody.text, /GITB administrator|Internal ledger update only/i);
+  assert.doesNotMatch(requestBody.html, /GITB administrator|Internal ledger update only/i);
   assert.doesNotMatch(requestBody.html, /32\.000000/);
 
   const unsafeEmail = createNotificationEmail({
