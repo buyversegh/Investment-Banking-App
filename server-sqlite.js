@@ -10,7 +10,6 @@ import {
   createNotificationEmail,
   normalizeUsdAmountText
 } from "./email-delivery.js";
-import { getGhanaCardLastFour } from "./ghana-card.js";
 import { validateAdminCustomerUpdate } from "./admin-account-management.js";
 import { applySqliteCustomerTransfer, CustomerTransferError, transferAmountToUsdCents } from "./customer-transfers.js";
 import { validateFinancialRequest } from "./financial-requests.js";
@@ -1123,7 +1122,6 @@ app.post("/api/auth/register", rateLimit(5, 15 * 60 * 1000), async (req, res) =>
   const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
   const phone = typeof req.body.phone === "string" ? req.body.phone.trim() : "";
   const country = req.body.country;
-  const ghanaCardLastFour = getGhanaCardLastFour(req.body.ghanaCardNumber);
   delete req.body.ghanaCardNumber;
   const password = req.body.password;
   if (firstName.length < 2 || firstName.length > 50 || lastName.length < 2 || lastName.length > 50 || fullName.length > 100) {
@@ -1142,10 +1140,6 @@ app.post("/api/auth/register", rateLimit(5, 15 * 60 * 1000), async (req, res) =>
     res.status(400).json({ error: "Choose a country from the list." });
     return;
   }
-  if (!ghanaCardLastFour) {
-    res.status(400).json({ error: "Enter a Ghana Card number in the format GHA-123456789-0." });
-    return;
-  }
   if (invalidPassword(password)) {
     res.status(400).json({ error: "Password must be at least 8 characters and no more than 72 UTF-8 bytes." });
     return;
@@ -1162,12 +1156,12 @@ app.post("/api/auth/register", rateLimit(5, 15 * 60 * 1000), async (req, res) =>
   database.prepare(
     `INSERT INTO users (
        id, username, email, password_hash, full_name, first_name, last_name,
-       phone, country, ghana_card_last4, account_number,
+       phone, country, account_number,
        created_at, last_login_at, password_changed_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     userId, internalUsername, email, passwordHash, fullName, firstName, lastName,
-    phone, country, ghanaCardLastFour, newAccountNumber(), now, now, now
+    phone, country, newAccountNumber(), now, now, now
   );
   createSession(userId, res);
   res.status(201).json({ user: getUserById(userId) });

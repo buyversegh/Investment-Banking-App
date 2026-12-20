@@ -10,7 +10,6 @@ import {
   normalizeUsdAmountText
 } from "./email-delivery.js";
 import { validateAdminCustomerUpdate } from "./admin-account-management.js";
-import { getGhanaCardLastFour } from "./ghana-card.js";
 import { transferAmountToUsdCents } from "./customer-transfers.js";
 import { canCancelFinancialRequest, validateFinancialRequest } from "./financial-requests.js";
 import { createPasswordResetToken, hashPasswordResetToken, PASSWORD_RESET_TOKEN_TTL_MS } from "./password-reset.js";
@@ -1203,7 +1202,6 @@ app.post("/api/auth/register", rateLimit(5, 15 * 60 * 1000), async (req, res) =>
   const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
   const phone = typeof req.body.phone === "string" ? req.body.phone.trim() : "";
   const country = req.body.country;
-  const ghanaCardLastFour = getGhanaCardLastFour(req.body.ghanaCardNumber);
   delete req.body.ghanaCardNumber;
   const password = req.body.password;
   if (firstName.length < 2 || firstName.length > 50 || lastName.length < 2 || lastName.length > 50 || fullName.length > 100) {
@@ -1220,10 +1218,6 @@ app.post("/api/auth/register", rateLimit(5, 15 * 60 * 1000), async (req, res) =>
   }
   if (!isCountry(country)) {
     res.status(400).json({ error: "Choose a country from the list." });
-    return;
-  }
-  if (!ghanaCardLastFour) {
-    res.status(400).json({ error: "Enter a Ghana Card number in the format GHA-123456789-0." });
     return;
   }
   if (invalidPassword(password)) {
@@ -1263,7 +1257,6 @@ app.post("/api/auth/register", rateLimit(5, 15 * 60 * 1000), async (req, res) =>
       last_name: lastName,
       phone,
       country,
-      ghana_card_last4: ghanaCardLastFour,
       account_number: newAccountNumber(),
       created_at: now,
       last_login_at: now,

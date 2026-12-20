@@ -1288,7 +1288,6 @@ import { MOBILE_MONEY_NETWORKS, WITHDRAWAL_BANKS } from "./withdrawals.js";
           email: formData.get("email"),
           phone: formData.get("phone"),
           country: formData.get("country"),
-          ghanaCardNumber: formData.get("ghanaCardNumber"),
           password
         })
       });

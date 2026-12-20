@@ -14,7 +14,7 @@ Start the web app and local API together:
 npm run dev
 ```
 
-Open `http://localhost:5173`. Create an account with your first and last name, email, phone number, country, and Ghana Card number—no username is needed. Registration checks the Ghana Card number format and retains only its last four digits; it does not verify identity. The API generates a unique account number, which can be used along with your email to sign in. By default, data is stored in `data/gitb-local.sqlite` on this computer. The default account balance is zero. Transaction history can be exported as CSV.
+Open `http://localhost:5173`. Create an account with your first and last name, email, phone number, and country—no username or Ghana Card number is needed. New registrations do not collect Ghana Card numbers. Existing accounts retain any previously stored last-four values. The API generates a unique account number, which can be used along with your email to sign in. By default, data is stored in `data/gitb-local.sqlite` on this computer. The default account balance is zero. Transaction history can be exported as CSV.
 
 ## Connect Supabase
 
@@ -26,6 +26,8 @@ The app can use Supabase Auth and Postgres while keeping all Supabase keys on th
 4. Set `STORAGE_BACKEND=supabase` in `.env`, then restart `npm run dev`. `/api/health` is a fast process-liveness check; `/api/ready` checks whether the Supabase schema is reachable.
 
 Imported users keep their current passwords: the migration keeps their existing bcrypt hash in a server-only table until their first successful sign-in. On that sign-in, the API upgrades the password to Supabase Auth and removes the legacy hash. Imported users must sign in again because local sessions are not migrated.
+
+The Ghana Card migration is retained for compatibility with existing profiles. New registrations no longer save Ghana Card data, and existing last-four values are not deleted.
 
 Customer-to-customer transfers between existing accounts complete immediately in the in-app ledger. The sender and recipient balances and transaction histories update together, with a completed transfer record and in-app notifications. Transfers require sufficient balance and a matching recipient name. No real money moves. Previously submitted pending transfer requests are not processed retroactively. Deposit, bill, and loan submissions remain pending requests and do not update balances or contact a bank/payment provider. The administrator-only master control can create accounts and record internal ledger credits and transfers. These audited actions update the app's account balances and customer transaction history only; they do not move real money or connect to a financial provider.
 
