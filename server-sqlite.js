@@ -5,7 +5,11 @@ import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { createEmailDelivery } from "./email-delivery.js";
+import {
+  createEmailDelivery,
+  createNotificationEmail,
+  normalizeUsdAmountText
+} from "./email-delivery.js";
 import { getGhanaCardLastFour } from "./ghana-card.js";
 import { validateAdminCustomerUpdate } from "./admin-account-management.js";
 import { applySqliteCustomerTransfer, CustomerTransferError, transferAmountToUsdCents } from "./customer-transfers.js";
@@ -336,10 +340,11 @@ async function processPendingNotificationEmails() {
         "UPDATE notifications SET email_attempted_at = ? WHERE id = ? AND email_attempted_at IS NULL"
       ).run(attemptedAt, notification.id);
       try {
+        const notificationEmail = createNotificationEmail(notification);
         const result = await emailDelivery.send({
           to: notification.email,
           subject: notification.title,
-          text: notification.message
+          ...notificationEmail
         });
         if (!result.sent) throw new Error("Email recipient or provider settings are not configured.");
         database.prepare("UPDATE notifications SET email_sent_at = ?, email_error = NULL WHERE id = ?")
@@ -1603,7 +1608,7 @@ app.get("/api/notifications", requireAuth, (req, res) => {
   ).all(req.user.id).map((notification) => ({
     id: notification.id,
     title: notification.title,
-    message: notification.message,
+    message: normalizeUsdAmountText(notification.message),
     relatedType: notification.related_type,
     relatedId: notification.related_id,
     isRead: notification.read_at !== null,

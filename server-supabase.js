@@ -4,7 +4,11 @@ import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { createClient } from "@supabase/supabase-js";
-import { createEmailDelivery } from "./email-delivery.js";
+import {
+  createEmailDelivery,
+  createNotificationEmail,
+  normalizeUsdAmountText
+} from "./email-delivery.js";
 import { validateAdminCustomerUpdate } from "./admin-account-management.js";
 import { getGhanaCardLastFour } from "./ghana-card.js";
 import { transferAmountToUsdCents } from "./customer-transfers.js";
@@ -115,10 +119,11 @@ async function processPendingNotificationEmails() {
       if (!claimed) continue;
 
       try {
+        const notificationEmail = createNotificationEmail(notification);
         const result = await emailDelivery.send({
           to: emailByUserId.get(notification.user_id),
           subject: notification.title,
-          text: notification.message
+          ...notificationEmail
         });
         if (!result.sent) throw new Error("Email recipient or provider settings are not configured.");
         const { error: sentError } = await admin.from("notifications")
@@ -1713,7 +1718,7 @@ app.get("/api/notifications", requireAuth, async (req, res) => {
     notifications: (data || []).map((notification) => ({
       id: notification.id,
       title: notification.title,
-      message: notification.message,
+      message: normalizeUsdAmountText(notification.message),
       relatedType: notification.related_type,
       relatedId: notification.related_id,
       isRead: notification.read_at !== null,
