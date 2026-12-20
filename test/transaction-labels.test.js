@@ -36,7 +36,7 @@ test("formats USD notification amounts to cents without floating-point zeros", (
   );
 });
 
-test("creates branded notification email with a safe HTML body and plain-text fallback", async () => {
+test("sends a plain-text notification email with normalized amount and reference", async () => {
   const notificationEmail = createNotificationEmail({
     title: "Account credited",
     message: "Your in-app account was credited with USD $32.0000000000000000. Reference 6D2A88B5. Internal ledger update only."
@@ -58,20 +58,11 @@ test("creates branded notification email with a safe HTML body and plain-text fa
   });
 
   assert.match(requestBody.text, /USD \$32\.00/);
-  assert.match(requestBody.html, /USD \$32\.00/);
-  assert.match(requestBody.html, /6D2A88B5/);
-  assert.match(requestBody.html, /Ghana Investment Trust Bank/);
-  assert.match(requestBody.html, /balance update in your GITB app account/i);
+  assert.match(requestBody.text, /6D2A88B5/);
+  assert.match(requestBody.text, /in-app account balance/i);
   assert.doesNotMatch(requestBody.text, /GITB administrator|Internal ledger update only/i);
-  assert.doesNotMatch(requestBody.html, /GITB administrator|Internal ledger update only/i);
-  assert.doesNotMatch(requestBody.html, /32\.000000/);
-
-  const unsafeEmail = createNotificationEmail({
-    title: "<img src=x>",
-    message: "Account update <script>alert(1)</script>"
-  });
-  assert.match(unsafeEmail.html, /&lt;script&gt;/);
-  assert.doesNotMatch(unsafeEmail.html, /<script>/);
+  assert.doesNotMatch(requestBody.text, /https:\/\/gitbglobal\.com|password|verification codes/i);
+  assert.equal(Object.prototype.hasOwnProperty.call(requestBody, "html"), false);
 });
 
 test("cleans legacy wording from transfer transaction descriptions", () => {
