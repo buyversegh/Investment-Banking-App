@@ -10,6 +10,7 @@ import {
   createNotificationEmail,
   normalizeUsdAmountText
 } from "./email-delivery.js";
+import { createSmsDelivery } from "./sms-delivery.js";
 import { validateAdminCustomerUpdate } from "./admin-account-management.js";
 import { applySqliteCustomerTransfer, CustomerTransferError, transferAmountToUsdCents } from "./customer-transfers.js";
 import { validateFinancialRequest } from "./financial-requests.js";
@@ -22,7 +23,8 @@ import {
   migrateCompletedFinancialRequestsSchema,
   migrateAccountManagementSchema,
   migrateGhanaCardLastFourSchema,
-  migrateNotificationLedgerSchema
+  migrateNotificationLedgerSchema,
+  migrateNotificationSmsSchema
 } from "./sqlite-migrations.js";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -35,6 +37,11 @@ const ADMIN_BOOTSTRAP_EMAIL = (process.env.ADMIN_BOOTSTRAP_EMAIL || "").trim().t
 const emailDelivery = createEmailDelivery({
   apiKey: process.env.RESEND_API_KEY,
   from: process.env.EMAIL_FROM
+});
+const smsDelivery = createSmsDelivery({
+  authKey: process.env.NALO_SMS_AUTH_KEY,
+  usernamePrefix: process.env.NALO_SMS_USERNAME_PREFIX,
+  source: process.env.NALO_SMS_SOURCE
 });
 
 mkdirSync(dirname(DATA_PATH), { recursive: true });
@@ -119,6 +126,9 @@ database.exec(`
     email_attempted_at TEXT,
     email_sent_at TEXT,
     email_error TEXT,
+    sms_attempted_at TEXT,
+    sms_sent_at TEXT,
+    sms_error TEXT,
     created_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS password_reset_tokens (
@@ -185,6 +195,7 @@ migrateNotificationLedgerSchema(database);
 migrateCompletedFinancialRequestsSchema(database);
 migrateGhanaCardLastFourSchema(database);
 migrateAccountManagementSchema(database);
+ migrateNotificationSmsSchema(database);
 const onboardingColumns = new Set(database.prepare("PRAGMA table_info(users)").all().map((column) => column.name));
 if (!onboardingColumns.has("onboarding_complete")) {
   database.exec("ALTER TABLE users ADD COLUMN onboarding_complete INTEGER NOT NULL DEFAULT 1 CHECK (onboarding_complete IN (0, 1))");
@@ -321,37 +332,64 @@ function rateLimit(limit, windowMs) {
 let processingNotificationEmails = false;
 
 async function processPendingNotificationEmails() {
-  if (!emailDelivery.isConfigured || processingNotificationEmails) return;
+  if ((!emailDelivery.isConfigured && !smsDelivery.isConfigured) || processingNotificationEmails) return;
   processingNotificationEmails = true;
   try {
     const pending = database.prepare(
-      `SELECT notifications.id, notifications.user_id, notifications.title,
-        notifications.message, users.email
+      `SELECT notifications.id, notifications.user_id, notifications.event_type,
+        notifications.title, notifications.message, notifications.email_attempted_at,
+        notifications.sms_attempted_at, users.email, users.phone, users.country
        FROM notifications
        JOIN users ON users.id = notifications.user_id
-       WHERE notifications.email_attempted_at IS NULL
+       WHERE (
+          (? = 1 AND notifications.email_attempted_at IS NULL)
+          OR (? = 1 AND notifications.event_type = 'ledger_action' AND notifications.sms_attempted_at IS NULL)
+        )
        ORDER BY notifications.created_at ASC LIMIT 20`
-    ).all();
+    ).all(emailDelivery.isConfigured ? 1 : 0, smsDelivery.isConfigured ? 1 : 0);
 
     for (const notification of pending) {
-      const attemptedAt = new Date().toISOString();
-      database.prepare(
-        "UPDATE notifications SET email_attempted_at = ? WHERE id = ? AND email_attempted_at IS NULL"
-      ).run(attemptedAt, notification.id);
-      try {
-        const notificationEmail = createNotificationEmail(notification);
-        const result = await emailDelivery.send({
-          to: notification.email,
-          subject: notification.title,
-          ...notificationEmail
-        });
-        if (!result.sent) throw new Error("Email recipient or provider settings are not configured.");
-        database.prepare("UPDATE notifications SET email_sent_at = ?, email_error = NULL WHERE id = ?")
-          .run(new Date().toISOString(), notification.id);
-      } catch (error) {
-        database.prepare("UPDATE notifications SET email_error = ? WHERE id = ?")
-          .run(error.message.slice(0, 300), notification.id);
-        console.error("Could not deliver a notification email.", { notificationId: notification.id, message: error.message });
+      if (emailDelivery.isConfigured && !notification.email_attempted_at) {
+        const attemptedAt = new Date().toISOString();
+        database.prepare(
+          "UPDATE notifications SET email_attempted_at = ? WHERE id = ? AND email_attempted_at IS NULL"
+        ).run(attemptedAt, notification.id);
+        try {
+          const notificationEmail = createNotificationEmail(notification);
+          const result = await emailDelivery.send({
+            to: notification.email,
+            subject: notification.title,
+            ...notificationEmail
+          });
+          if (!result.sent) throw new Error("Email recipient or provider settings are not configured.");
+          database.prepare("UPDATE notifications SET email_sent_at = ?, email_error = NULL WHERE id = ?")
+            .run(new Date().toISOString(), notification.id);
+        } catch (error) {
+          database.prepare("UPDATE notifications SET email_error = ? WHERE id = ?")
+            .run(error.message.slice(0, 300), notification.id);
+          console.error("Could not deliver a notification email.", { notificationId: notification.id, message: error.message });
+        }
+      }
+
+      if (smsDelivery.isConfigured && notification.event_type === "ledger_action" && notification.sms_attempted_at == null) {
+        const attemptedAt = new Date().toISOString();
+        database.prepare(
+          "UPDATE notifications SET sms_attempted_at = ? WHERE id = ? AND sms_attempted_at IS NULL"
+        ).run(attemptedAt, notification.id);
+        try {
+          const result = await smsDelivery.send({
+            to: notification.phone,
+            country: notification.country,
+            message: `GITB: ${notification.title}. ${normalizeUsdAmountText(notification.message)}`
+          });
+          if (!result.sent) throw new Error("SMS recipient or provider settings are not configured.");
+          database.prepare("UPDATE notifications SET sms_sent_at = ?, sms_error = NULL WHERE id = ?")
+            .run(new Date().toISOString(), notification.id);
+        } catch (error) {
+          database.prepare("UPDATE notifications SET sms_error = ? WHERE id = ?")
+            .run(error.message.slice(0, 300), notification.id);
+          console.error("Could not deliver a notification SMS.", { notificationId: notification.id, message: error.message });
+        }
       }
     }
   } finally {
@@ -1736,7 +1774,7 @@ const port = Number(process.env.PORT || process.env.API_PORT || 3001);
 const server = app.listen(port, "0.0.0.0", () => {
   console.log(`Local app listening on http://0.0.0.0:${port}`);
 });
-if (emailDelivery.isConfigured) {
+if (emailDelivery.isConfigured || smsDelivery.isConfigured) {
   const notificationEmailTimer = setInterval(() => {
     void processPendingNotificationEmails().catch((error) => {
       console.error("Could not process notification email delivery.", error);

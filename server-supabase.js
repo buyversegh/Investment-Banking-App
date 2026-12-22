@@ -9,6 +9,7 @@ import {
   createNotificationEmail,
   normalizeUsdAmountText
 } from "./email-delivery.js";
+import { createSmsDelivery } from "./sms-delivery.js";
 import { validateAdminCustomerUpdate } from "./admin-account-management.js";
 import { transferAmountToUsdCents } from "./customer-transfers.js";
 import { canCancelFinancialRequest, validateFinancialRequest } from "./financial-requests.js";
@@ -35,6 +36,11 @@ const ADMIN_BOOTSTRAP_EMAIL = (process.env.ADMIN_BOOTSTRAP_EMAIL || "").trim().t
 const emailDelivery = createEmailDelivery({
   apiKey: process.env.RESEND_API_KEY,
   from: process.env.EMAIL_FROM
+});
+const smsDelivery = createSmsDelivery({
+  authKey: process.env.NALO_SMS_AUTH_KEY,
+  usernamePrefix: process.env.NALO_SMS_USERNAME_PREFIX,
+  source: process.env.NALO_SMS_SOURCE
 });
 const authOptions = {
   auth: {
@@ -88,12 +94,12 @@ async function insertAdminAccountAction({
 let processingNotificationEmails = false;
 
 async function processPendingNotificationEmails() {
-  if (!emailDelivery.isConfigured || processingNotificationEmails) return;
+  if ((!emailDelivery.isConfigured && !smsDelivery.isConfigured) || processingNotificationEmails) return;
   processingNotificationEmails = true;
   try {
     const { data: pending, error } = await admin.from("notifications")
-      .select("id,user_id,title,message")
-      .is("email_attempted_at", null)
+      .select("id,user_id,event_type,title,message,email_attempted_at,sms_attempted_at")
+      .or("email_attempted_at.is.null,sms_attempted_at.is.null")
       .order("created_at", { ascending: true })
       .limit(20);
     databaseError(error, "Could not load queued notification emails");
@@ -101,43 +107,92 @@ async function processPendingNotificationEmails() {
 
     const userIds = [...new Set(pending.map((item) => item.user_id))];
     const { data: profiles, error: profilesError } = await admin.from("profiles")
-      .select("id,email")
+      .select("id,email,phone,country")
       .in("id", userIds);
     databaseError(profilesError, "Could not load notification email recipients");
     const emailByUserId = new Map((profiles || []).map((profile) => [profile.id, profile.email]));
+    const phoneByUserId = new Map((profiles || []).map((profile) => [profile.id, profile.phone]));
+    const countryByUserId = new Map((profiles || []).map((profile) => [profile.id, profile.country]));
 
     for (const notification of pending) {
-      const attemptedAt = new Date().toISOString();
-      const { data: claimed, error: claimError } = await admin.from("notifications")
-        .update({ email_attempted_at: attemptedAt })
-        .eq("id", notification.id)
-        .is("email_attempted_at", null)
-        .select("id")
-        .maybeSingle();
-      databaseError(claimError, "Could not claim a notification email");
-      if (!claimed) continue;
+      if (emailDelivery.isConfigured && notification.email_attempted_at == null) {
+        const attemptedAt = new Date().toISOString();
+        const { data: claimed, error: claimError } = await admin.from("notifications")
+          .update({ email_attempted_at: attemptedAt })
+          .eq("id", notification.id)
+          .is("email_attempted_at", null)
+          .select("id")
+          .maybeSingle();
+        databaseError(claimError, "Could not claim a notification email");
+        if (!claimed) continue;
 
-      try {
-        const notificationEmail = createNotificationEmail(notification);
-        const result = await emailDelivery.send({
-          to: emailByUserId.get(notification.user_id),
-          subject: notification.title,
-          ...notificationEmail
-        });
-        if (!result.sent) throw new Error("Email recipient or provider settings are not configured.");
-        const { error: sentError } = await admin.from("notifications")
-          .update({ email_sent_at: new Date().toISOString(), email_error: null })
-          .eq("id", notification.id);
-        databaseError(sentError, "Could not record a delivered notification email");
-      } catch (sendError) {
-        const { error: updateError } = await admin.from("notifications")
-          .update({ email_error: sendError.message.slice(0, 300) })
-          .eq("id", notification.id);
-        databaseError(updateError, "Could not record a failed notification email");
-        console.error("Could not deliver a notification email.", {
-          notificationId: notification.id,
-          message: sendError.message
-        });
+        try {
+          const notificationEmail = createNotificationEmail(notification);
+          const result = await emailDelivery.send({
+            to: emailByUserId.get(notification.user_id),
+            subject: notification.title,
+            ...notificationEmail
+          });
+          if (!result.sent) throw new Error("Email recipient or provider settings are not configured.");
+          const { error: sentError } = await admin.from("notifications")
+            .update({ email_sent_at: new Date().toISOString(), email_error: null })
+            .eq("id", notification.id);
+          databaseError(sentError, "Could not record a delivered notification email");
+        } catch (sendError) {
+          const { error: updateError } = await admin.from("notifications")
+            .update({ email_error: sendError.message.slice(0, 300) })
+            .eq("id", notification.id);
+          databaseError(updateError, "Could not record a failed notification email");
+          console.error("Could not deliver a notification email.", {
+            notificationId: notification.id,
+            message: sendError.message
+          });
+        }
+      }
+
+      if (smsDelivery.isConfigured
+        && notification.event_type === "ledger_action"
+        && notification.sms_attempted_at == null) {
+        const attemptedAt = new Date().toISOString();
+        const { data: claimed, error: claimError } = await admin.from("notifications")
+          .update({ sms_attempted_at: attemptedAt })
+          .eq("id", notification.id)
+          .is("sms_attempted_at", null)
+          .select("id")
+          .maybeSingle();
+        databaseError(claimError, "Could not claim a notification SMS");
+        if (!claimed) continue;
+
+        try {
+          const result = await smsDelivery.send({
+            to: phoneByUserId.get(notification.user_id),
+            country: countryByUserId.get(notification.user_id),
+            message: `GITB: ${notification.title}. ${normalizeUsdAmountText(notification.message)}`
+          });
+          if (!result.sent) throw new Error("SMS recipient or provider settings are not configured.");
+          const { error: sentError } = await admin.from("notifications")
+            .update({ sms_sent_at: new Date().toISOString(), sms_error: null })
+            .eq("id", notification.id);
+          databaseError(sentError, "Could not record a delivered notification SMS");
+        } catch (sendError) {
+          const { error: updateError } = await admin.from("notifications")
+            .update({ sms_error: sendError.message.slice(0, 300) })
+            .eq("id", notification.id);
+          databaseError(updateError, "Could not record a failed notification SMS");
+          console.error("Could not deliver a notification SMS.", {
+            notificationId: notification.id,
+            message: sendError.message
+          });
+        }
+      }
+
+      if (smsDelivery.isConfigured
+        && notification.event_type !== "ledger_action"
+        && notification.sms_attempted_at == null) {
+        await admin.from("notifications")
+          .update({ sms_attempted_at: new Date().toISOString(), sms_error: null })
+          .eq("id", notification.id)
+          .is("sms_attempted_at", null);
       }
     }
   } finally {
@@ -1884,7 +1939,7 @@ const port = Number(process.env.PORT || process.env.API_PORT || 3001);
 const server = app.listen(port, "0.0.0.0", () => {
   console.log(`Supabase app listening on http://0.0.0.0:${port}`);
 });
-if (emailDelivery.isConfigured) {
+if (emailDelivery.isConfigured || smsDelivery.isConfigured) {
   const notificationEmailTimer = setInterval(() => {
     void processPendingNotificationEmails().catch((notificationEmailError) => {
       console.error("Could not process notification email delivery.", notificationEmailError);

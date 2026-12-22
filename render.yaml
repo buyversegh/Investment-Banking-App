@@ -25,6 +25,12 @@ services:
         sync: false
       - key: ADMIN_BOOTSTRAP_EMAIL
         sync: false
+      - key: NALO_SMS_AUTH_KEY
+        sync: false
+      - key: NALO_SMS_USERNAME_PREFIX
+        sync: false
+      - key: NALO_SMS_SOURCE
+        sync: false
 
   - type: web
     name: gitb-global
