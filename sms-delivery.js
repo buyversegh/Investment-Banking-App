@@ -15,6 +15,13 @@ export function normalizeSmsDestination(phone, country = "") {
   return digits;
 }
 
+export function createSmsNotificationMessage({ title, message, relatedType }) {
+  const formattedMessage = relatedType === "admin_ledger_action"
+    ? message.replace(" by the GITB administrator", "")
+    : message;
+  return `GITB: ${title}. ${formattedMessage}`;
+}
+
 export function createSmsDelivery({
   authKey,
   usernamePrefix = "Resl_Nalo",

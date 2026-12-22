@@ -9,7 +9,7 @@ import {
   createNotificationEmail,
   normalizeUsdAmountText
 } from "./email-delivery.js";
-import { createSmsDelivery } from "./sms-delivery.js";
+import { createSmsDelivery, createSmsNotificationMessage } from "./sms-delivery.js";
 import { validateAdminCustomerUpdate } from "./admin-account-management.js";
 import { transferAmountToUsdCents } from "./customer-transfers.js";
 import { canCancelFinancialRequest, validateFinancialRequest } from "./financial-requests.js";
@@ -153,7 +153,7 @@ async function processPendingNotificationEmails() {
 
     if (smsDelivery.isConfigured) {
       const { data: pendingSms, error } = await admin.from("notifications")
-        .select("id,user_id,title,message")
+        .select("id,user_id,title,message,related_type")
         .eq("event_type", "request_status")
         .eq("related_type", "admin_ledger_action")
         .is("sms_attempted_at", null)
@@ -187,7 +187,11 @@ async function processPendingNotificationEmails() {
           const result = await smsDelivery.send({
             to: profile?.phone,
             country: profile?.country,
-            message: `GITB: ${notification.title}. ${normalizeUsdAmountText(notification.message)}`
+            message: createSmsNotificationMessage({
+              title: notification.title,
+              message: normalizeUsdAmountText(notification.message),
+              relatedType: notification.related_type
+            })
           });
           if (!result.sent) throw new Error("SMS recipient or provider settings are not configured.");
           const { error: sentError } = await admin.from("notifications")

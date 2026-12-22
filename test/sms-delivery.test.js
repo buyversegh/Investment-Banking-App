@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { createSmsDelivery, normalizeSmsDestination } from "../sms-delivery.js";
+import {
+  createSmsDelivery,
+  createSmsNotificationMessage,
+  normalizeSmsDestination
+} from "../sms-delivery.js";
 import { migrateNotificationSmsSchema } from "../sqlite-migrations.js";
 
 test("normalizes Ghana phone numbers for Nalo SMS", () => {
@@ -37,6 +41,25 @@ test("sends an SMS with the Nalo authentication-key API", async () => {
   assert.match(requestUrl, /key=test-key/);
   assert.match(requestUrl, /destination=233241234567/);
   assert.match(requestUrl, /source=GITB/);
+});
+
+test("omits administrator attribution from admin-ledger SMS but preserves other wording", () => {
+  assert.equal(
+    createSmsNotificationMessage({
+      title: "Account credited",
+      message: "Your in-app account was credited with USD $76.00 by the GITB administrator. Reference 7412B634. Internal ledger update only.",
+      relatedType: "admin_ledger_action"
+    }),
+    "GITB: Account credited. Your in-app account was credited with USD $76.00. Reference 7412B634. Internal ledger update only."
+  );
+  assert.equal(
+    createSmsNotificationMessage({
+      title: "Transfer received",
+      message: "You received USD $76.00 from account ending 1234. Reference 7412B634. Internal ledger update only.",
+      relatedType: "financial_request"
+    }),
+    "GITB: Transfer received. You received USD $76.00 from account ending 1234. Reference 7412B634. Internal ledger update only."
+  );
 });
 
 test("marks existing notifications as ineligible for SMS backfill", () => {
