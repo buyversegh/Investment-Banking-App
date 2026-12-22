@@ -44,7 +44,7 @@ export function createSmsDelivery({
       const response = await fetchImpl(url.toString(), {
         method: "GET",
         signal: AbortSignal.timeout(10000),
-        headers: { Accept: "text/plain" }
+        headers: { Accept: "*/*" }
       });
       const detail = (await response.text()).trim();
       if (!response.ok) {

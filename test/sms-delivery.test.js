@@ -13,12 +13,14 @@ test("normalizes Ghana phone numbers for Nalo SMS", () => {
 
 test("sends an SMS with the Nalo authentication-key API", async () => {
   let requestUrl;
+  let requestOptions;
   const delivery = createSmsDelivery({
     authKey: "test-key",
     usernamePrefix: "Resl_Nalo",
     source: "GITB",
-    fetchImpl: async (url) => {
+    fetchImpl: async (url, options) => {
       requestUrl = String(url);
+      requestOptions = options;
       return { ok: true, text: async () => "1701|233241234567|api-message-id" };
     }
   });
@@ -31,6 +33,7 @@ test("sends an SMS with the Nalo authentication-key API", async () => {
 
   assert.equal(result.sent, true);
   assert.equal(result.providerMessageId, "api-message-id");
+  assert.equal(requestOptions.headers.Accept, "*/*");
   assert.match(requestUrl, /key=test-key/);
   assert.match(requestUrl, /destination=233241234567/);
   assert.match(requestUrl, /source=GITB/);
