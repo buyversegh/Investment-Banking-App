@@ -154,7 +154,8 @@ async function processPendingNotificationEmails() {
     if (smsDelivery.isConfigured) {
       const { data: pendingSms, error } = await admin.from("notifications")
         .select("id,user_id,title,message")
-        .eq("event_type", "ledger_action")
+        .eq("event_type", "request_status")
+        .eq("related_type", "admin_ledger_action")
         .is("sms_attempted_at", null)
         .order("created_at", { ascending: true })
         .limit(20);
