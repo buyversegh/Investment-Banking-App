@@ -41,7 +41,8 @@ export function migrateNotificationLedgerSchema(database) {
 
 export function migrateNotificationSmsSchema(database) {
   const columns = new Set(database.prepare("PRAGMA table_info(notifications)").all().map((column) => column.name));
-  if (!columns.has("sms_attempted_at")) {
+  const isNewSmsQueue = !columns.has("sms_attempted_at");
+  if (isNewSmsQueue) {
     database.exec("ALTER TABLE notifications ADD COLUMN sms_attempted_at TEXT");
   }
   if (!columns.has("sms_sent_at")) {
@@ -53,6 +54,9 @@ export function migrateNotificationSmsSchema(database) {
   database.exec(
     "CREATE INDEX IF NOT EXISTS notifications_sms_queue_idx ON notifications(created_at) WHERE sms_attempted_at IS NULL"
   );
+  if (isNewSmsQueue) {
+    database.exec("UPDATE notifications SET sms_attempted_at = created_at WHERE sms_attempted_at IS NULL");
+  }
 }
 
 export function migrateCompletedFinancialRequestsSchema(database) {

@@ -97,25 +97,25 @@ async function processPendingNotificationEmails() {
   if ((!emailDelivery.isConfigured && !smsDelivery.isConfigured) || processingNotificationEmails) return;
   processingNotificationEmails = true;
   try {
-    const { data: pending, error } = await admin.from("notifications")
-      .select("id,user_id,event_type,title,message,email_attempted_at,sms_attempted_at")
-      .or("email_attempted_at.is.null,sms_attempted_at.is.null")
-      .order("created_at", { ascending: true })
-      .limit(20);
-    databaseError(error, "Could not load queued notification emails");
-    if (!pending?.length) return;
+    if (emailDelivery.isConfigured) {
+      const { data: pendingEmails, error } = await admin.from("notifications")
+        .select("id,user_id,title,message")
+        .is("email_attempted_at", null)
+        .order("created_at", { ascending: true })
+        .limit(20);
+      databaseError(error, "Could not load queued notification emails");
 
-    const userIds = [...new Set(pending.map((item) => item.user_id))];
-    const { data: profiles, error: profilesError } = await admin.from("profiles")
-      .select("id,email,phone,country")
-      .in("id", userIds);
-    databaseError(profilesError, "Could not load notification email recipients");
-    const emailByUserId = new Map((profiles || []).map((profile) => [profile.id, profile.email]));
-    const phoneByUserId = new Map((profiles || []).map((profile) => [profile.id, profile.phone]));
-    const countryByUserId = new Map((profiles || []).map((profile) => [profile.id, profile.country]));
+      const userIds = [...new Set((pendingEmails || []).map((item) => item.user_id))];
+      let emailByUserId = new Map();
+      if (userIds.length) {
+        const { data: profiles, error: profilesError } = await admin.from("profiles")
+          .select("id,email")
+          .in("id", userIds);
+        databaseError(profilesError, "Could not load notification email recipients");
+        emailByUserId = new Map((profiles || []).map((profile) => [profile.id, profile.email]));
+      }
 
-    for (const notification of pending) {
-      if (emailDelivery.isConfigured && notification.email_attempted_at == null) {
+      for (const notification of pendingEmails || []) {
         const attemptedAt = new Date().toISOString();
         const { data: claimed, error: claimError } = await admin.from("notifications")
           .update({ email_attempted_at: attemptedAt })
@@ -149,10 +149,28 @@ async function processPendingNotificationEmails() {
           });
         }
       }
+    }
 
-      if (smsDelivery.isConfigured
-        && notification.event_type === "ledger_action"
-        && notification.sms_attempted_at == null) {
+    if (smsDelivery.isConfigured) {
+      const { data: pendingSms, error } = await admin.from("notifications")
+        .select("id,user_id,title,message")
+        .eq("event_type", "ledger_action")
+        .is("sms_attempted_at", null)
+        .order("created_at", { ascending: true })
+        .limit(20);
+      databaseError(error, "Could not load queued notification SMS messages");
+
+      const userIds = [...new Set((pendingSms || []).map((item) => item.user_id))];
+      let profileByUserId = new Map();
+      if (userIds.length) {
+        const { data: profiles, error: profilesError } = await admin.from("profiles")
+          .select("id,phone,country")
+          .in("id", userIds);
+        databaseError(profilesError, "Could not load notification SMS recipients");
+        profileByUserId = new Map((profiles || []).map((profile) => [profile.id, profile]));
+      }
+
+      for (const notification of pendingSms || []) {
         const attemptedAt = new Date().toISOString();
         const { data: claimed, error: claimError } = await admin.from("notifications")
           .update({ sms_attempted_at: attemptedAt })
@@ -164,9 +182,10 @@ async function processPendingNotificationEmails() {
         if (!claimed) continue;
 
         try {
+          const profile = profileByUserId.get(notification.user_id);
           const result = await smsDelivery.send({
-            to: phoneByUserId.get(notification.user_id),
-            country: countryByUserId.get(notification.user_id),
+            to: profile?.phone,
+            country: profile?.country,
             message: `GITB: ${notification.title}. ${normalizeUsdAmountText(notification.message)}`
           });
           if (!result.sent) throw new Error("SMS recipient or provider settings are not configured.");
@@ -184,15 +203,6 @@ async function processPendingNotificationEmails() {
             message: sendError.message
           });
         }
-      }
-
-      if (smsDelivery.isConfigured
-        && notification.event_type !== "ledger_action"
-        && notification.sms_attempted_at == null) {
-        await admin.from("notifications")
-          .update({ sms_attempted_at: new Date().toISOString(), sms_error: null })
-          .eq("id", notification.id)
-          .is("sms_attempted_at", null);
       }
     }
   } finally {
