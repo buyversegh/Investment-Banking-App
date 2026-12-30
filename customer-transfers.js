@@ -53,6 +53,23 @@ function detailsMatch(existing, submitted) {
     && (existing.note || "") === (submitted.note || "");
 }
 
+function formatUsdAmount(amountUsdCents) {
+  return (amountUsdCents / 100).toFixed(2);
+}
+
+function maskCustomerAccountNumber(accountNumber) {
+  const digits = String(accountNumber || "").replace(/\D/g, "");
+  if (digits.length < 6) return digits ? `${digits.slice(0, 2)}****${digits.slice(-2)}` : "********";
+  return `${digits.slice(0, 4)}${"x".repeat(digits.length - 6)}${digits.slice(-2)}`;
+}
+
+function formatCustomerCreditDate(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (number) => String(number).padStart(2, "0");
+  return `${pad(date.getUTCDate())}-${pad(date.getUTCMonth() + 1)}-${date.getUTCFullYear()} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
+}
+
 export function applySqliteCustomerTransfer(database, {
   requestId,
   reference,
@@ -177,7 +194,13 @@ export function applySqliteCustomerTransfer(database, {
       createId(),
       recipient.id,
       "Transfer received",
-      `A transfer was received from account ending ${senderLastFour}. Your in-app balance was updated. Reference ${reference}.`,
+      [
+        "Credit Alert",
+        `Amount: GHS${formatUsdAmount(amountUsdCents)}`,
+        `Acct Num: ${maskCustomerAccountNumber(recipient.account_number)}`,
+        `Date: ${formatCustomerCreditDate(createdAt)}`,
+        "Narration: E-Transfer"
+      ].join(", ") + `, Current bal:GHS${(recipientBalanceUsdCents / 100).toFixed(2)}`,
       requestId,
       createdAt
     );

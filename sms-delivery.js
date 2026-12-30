@@ -15,10 +15,59 @@ export function normalizeSmsDestination(phone, country = "") {
   return digits;
 }
 
-export function createSmsNotificationMessage({ title, message, relatedType }) {
+export function maskSmsAccountNumber(accountNumber) {
+  const digits = String(accountNumber || "").replace(/\D/g, "");
+  if (digits.length < 6) return digits ? `${digits.slice(0, 2)}****${digits.slice(-2)}` : "********";
+  return `${digits.slice(0, 4)}${"x".repeat(digits.length - 6)}${digits.slice(-2)}`;
+}
+
+export function formatSmsCreditDate(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (number) => String(number).padStart(2, "0");
+  return `${pad(date.getUTCDate())}-${pad(date.getUTCMonth() + 1)}-${date.getUTCFullYear()} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
+}
+
+export function createSmsNotificationMessage({ title, message, relatedType, accountNumber, createdAt, narration, currentBalanceUsdCents }) {
+  const rawMessage = String(message || "").trim();
+  const normalizedMessage = rawMessage.replace(/\s*Internal ledger update only\.?/gi, "").trim();
+  const creditAlertMatch = normalizedMessage.match(/Credit Alert[\s\S]*$/i);
+  if (creditAlertMatch) {
+    const alert = creditAlertMatch[0].replace(/\s+/g, " ").trim();
+    const amountMatch = alert.match(/(?:Amount:\s*)(?:GHS|USD)\s*([0-9]+(?:\.[0-9]+)?)/i);
+    const accountMatch = alert.match(/Acct Num:\s*([A-Za-z0-9*]+)/i);
+    const dateMatch = alert.match(/Date:\s*([0-9]{2}-[0-9]{2}-[0-9]{4}\s+[0-9]{2}:[0-9]{2}:[0-9]{2})/i);
+    const balanceMatch = alert.match(/Current bal:(?:USD|GHS)\s*([0-9]+(?:\.[0-9]+)?)/i);
+    const balance = Number.isSafeInteger(currentBalanceUsdCents)
+      ? (currentBalanceUsdCents / 100).toFixed(2)
+      : balanceMatch?.[1];
+    return [
+      "Credit Alert",
+      `Amount: GHS${amountMatch?.[1] || "0.00"}`,
+      `Acct Num: ${accountMatch?.[1] || maskSmsAccountNumber(accountNumber)}`,
+      `Date: ${dateMatch?.[1] || formatSmsCreditDate(createdAt)}`,
+      "Narration: E-Transfer",
+      ...(balance ? [`Current bal:GHS${balance}`] : [])
+    ].join(", ");
+  }
+  if (relatedType === "admin_ledger_action" && /^Account credited$/i.test(title) && String(accountNumber || "").trim()) {
+    const amountMatch = normalizedMessage.match(/(?:USD \$|GHS)([0-9]+(?:\.[0-9]+)?)/i);
+    const referenceMatch = normalizedMessage.match(/Reference ([A-Z0-9]+)/i);
+    const fields = [
+      "Credit Alert",
+      `Amount: GHS${amountMatch?.[1] || "0.00"}`,
+      `Acct Num: ${maskSmsAccountNumber(accountNumber)}`,
+      `Date: ${formatSmsCreditDate(createdAt)}`
+    ];
+    fields.push("Narration: E-Transfer");
+    if (Number.isSafeInteger(currentBalanceUsdCents)) {
+      fields.push(`Current bal:GHS${(currentBalanceUsdCents / 100).toFixed(2)}`);
+    }
+    return fields.join(", ");
+  }
   const formattedMessage = relatedType === "admin_ledger_action"
-    ? message.replace(" by the GITB administrator", "")
-    : message;
+    ? rawMessage.replace(" by the GITB administrator", "")
+    : rawMessage;
   return `GITB: ${title}. ${formattedMessage}`;
 }
 

@@ -102,6 +102,15 @@ test("completes one transfer atomically for both accounts and histories", () => 
     assert.equal(database.prepare("SELECT COUNT(*) AS count FROM transactions").get().count, 2);
     assert.equal(database.prepare("SELECT COUNT(*) AS count FROM notifications").get().count, 2);
     assert.equal(database.prepare("SELECT status FROM financial_requests WHERE id = ?").get(requestId).status, "completed");
+    const received = database.prepare(
+      "SELECT title, message FROM notifications WHERE user_id = 'recipient'"
+    ).get();
+    assert.equal(received.title, "Transfer received");
+    assert.match(received.message, /^Credit Alert, Amount: GHS50\.00,/);
+    assert.match(received.message, /Acct Num: 1000xxxxxx02/);
+    assert.match(received.message, /Date: 16-12-2026 12:00:00/);
+    assert.match(received.message, /Narration: E-Transfer/);
+    assert.match(received.message, /Current bal:GHS60\.00/);
   } finally {
     database.close();
   }

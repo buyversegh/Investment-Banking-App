@@ -10,7 +10,7 @@ import {
   createNotificationEmail,
   normalizeUsdAmountText
 } from "./email-delivery.js";
-import { createSmsDelivery } from "./sms-delivery.js";
+import { createSmsDelivery, createSmsNotificationMessage } from "./sms-delivery.js";
 import { validateAdminCustomerUpdate } from "./admin-account-management.js";
 import { applySqliteCustomerTransfer, CustomerTransferError, transferAmountToUsdCents } from "./customer-transfers.js";
 import { validateFinancialRequest } from "./financial-requests.js";
@@ -337,13 +337,17 @@ async function processPendingNotificationEmails() {
   try {
     const pending = database.prepare(
       `SELECT notifications.id, notifications.user_id, notifications.event_type,
-        notifications.title, notifications.message, notifications.email_attempted_at,
-        notifications.sms_attempted_at, users.email, users.phone, users.country
+        notifications.title, notifications.message, notifications.related_type, notifications.email_attempted_at,
+        notifications.sms_attempted_at, notifications.created_at, users.email, users.phone, users.country, users.account_number,
+        users.balance_usd_cents
        FROM notifications
        JOIN users ON users.id = notifications.user_id
        WHERE (
           (? = 1 AND notifications.email_attempted_at IS NULL)
-          OR (? = 1 AND notifications.event_type = 'ledger_action' AND notifications.sms_attempted_at IS NULL)
+          OR (? = 1 AND (
+            notifications.event_type = 'ledger_action'
+            OR (notifications.event_type = 'request_status' AND notifications.title = 'Transfer received')
+          ) AND notifications.sms_attempted_at IS NULL)
         )
        ORDER BY notifications.created_at ASC LIMIT 20`
     ).all(emailDelivery.isConfigured ? 1 : 0, smsDelivery.isConfigured ? 1 : 0);
@@ -355,7 +359,11 @@ async function processPendingNotificationEmails() {
           "UPDATE notifications SET email_attempted_at = ? WHERE id = ? AND email_attempted_at IS NULL"
         ).run(attemptedAt, notification.id);
         try {
-          const notificationEmail = createNotificationEmail(notification);
+          const notificationEmail = createNotificationEmail({
+            ...notification,
+            accountNumber: notification.account_number,
+            currentBalanceUsdCents: notification.balance_usd_cents
+          });
           const result = await emailDelivery.send({
             to: notification.email,
             subject: notification.title,
@@ -371,7 +379,10 @@ async function processPendingNotificationEmails() {
         }
       }
 
-      if (smsDelivery.isConfigured && notification.event_type === "ledger_action" && notification.sms_attempted_at == null) {
+      if (smsDelivery.isConfigured
+        && (notification.event_type === "ledger_action"
+          || (notification.event_type === "request_status" && notification.title === "Transfer received"))
+        && notification.sms_attempted_at == null) {
         const attemptedAt = new Date().toISOString();
         database.prepare(
           "UPDATE notifications SET sms_attempted_at = ? WHERE id = ? AND sms_attempted_at IS NULL"
@@ -380,7 +391,14 @@ async function processPendingNotificationEmails() {
           const result = await smsDelivery.send({
             to: notification.phone,
             country: notification.country,
-            message: `GITB: ${notification.title}. ${normalizeUsdAmountText(notification.message)}`
+            message: createSmsNotificationMessage({
+              title: notification.title,
+              message: normalizeUsdAmountText(notification.message),
+              relatedType: notification.related_type,
+              accountNumber: notification.account_number,
+              createdAt: notification.created_at,
+              currentBalanceUsdCents: notification.balance_usd_cents
+            })
           });
           if (!result.sent) throw new Error("SMS recipient or provider settings are not configured.");
           database.prepare("UPDATE notifications SET sms_sent_at = ?, sms_error = NULL WHERE id = ?")
@@ -1010,7 +1028,7 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
     ? database.prepare("SELECT id, account_number, balance_usd_cents FROM users WHERE account_number = ?").get(action.sourceAccountNumber)
     : null;
   const destination = database.prepare(
-    "SELECT id, account_number FROM users WHERE account_number = ?"
+    "SELECT id, account_number, balance_usd_cents FROM users WHERE account_number = ?"
   ).get(action.destinationAccountNumber);
   if ((action.type === "transfer" && !source) || !destination) {
     res.status(404).json({ error: "The source or destination account could not be found." });
@@ -1018,15 +1036,19 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
   }
 
   const actionId = randomUUID();
+  const now = new Date().toISOString();
   const presentation = createAdminLedgerPresentation({
     actionId,
     type: action.type,
     amountUsdCents: action.amountUsdCents,
+    note: action.note,
     sourceUserId: source?.id || null,
     sourceAccountNumber: source?.account_number || null,
     destinationUserId: destination.id,
     destinationAccountNumber: destination.account_number,
-    adminUserId: req.user.id
+    adminUserId: req.user.id,
+    createdAt: now,
+    destinationBalanceUsdCents: destination.balance_usd_cents + action.amountUsdCents
   });
   database.exec("BEGIN IMMEDIATE");
   try {
@@ -1084,7 +1106,6 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
     database.prepare("UPDATE users SET balance_usd_cents = balance_usd_cents + ? WHERE id = ?")
       .run(action.amountUsdCents, destination.id);
 
-    const now = new Date().toISOString();
     if (source) {
       database.prepare(
         `INSERT INTO transactions (id, user_id, description, direction, amount_usd_cents, status, created_at)

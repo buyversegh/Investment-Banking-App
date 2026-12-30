@@ -62,6 +62,35 @@ test("omits administrator attribution from admin-ledger SMS but preserves other 
   );
 });
 
+test("formats administrator credits as credit alerts", () => {
+  assert.equal(
+    createSmsNotificationMessage({
+      title: "Account credited",
+      message: "Your in-app account was credited with USD $76.00 by the GITB administrator. Reference 7412B634. Internal ledger update only.",
+      relatedType: "admin_ledger_action",
+      accountNumber: "210000000017",
+      createdAt: "2026-12-21T16:50:05.000Z",
+      narration: "INSTANT TRANSFER IFO Gift",
+      currentBalanceUsdCents: 19045
+    }),
+    "Credit Alert, Amount: GHS76.00, Acct Num: 2100xxxxxx17, Date: 21-12-2026 16:50:05, Narration: E-Transfer, Current bal:GHS190.45"
+  );
+});
+
+test("removes admin attribution and legacy prefixes from credit alert SMS", () => {
+  assert.equal(
+    createSmsNotificationMessage({
+      title: "Account credited",
+      message: "GITB: Account credited. Credit Alert, Amount: GHS25.00, Acct Num: 1001xxxxxx82, Date: 23-12-2026 11:48:01, Narration: ADMIN CREDIT",
+      relatedType: "admin_ledger_action",
+      accountNumber: "100100000082",
+      createdAt: "2026-12-23T11:48:01.000Z",
+      currentBalanceUsdCents: 19045
+    }),
+    "Credit Alert, Amount: GHS25.00, Acct Num: 1001xxxxxx82, Date: 23-12-2026 11:48:01, Narration: E-Transfer, Current bal:GHS190.45"
+  );
+});
+
 test("marks existing notifications as ineligible for SMS backfill", () => {
   const database = new DatabaseSync(":memory:");
   try {

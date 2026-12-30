@@ -7,6 +7,19 @@ export function parseUsdAmountToCents(value) {
   return Number(cents);
 }
 
+export function maskAccountNumber(accountNumber) {
+  const digits = String(accountNumber || "").replace(/\D/g, "");
+  if (digits.length < 6) return digits ? `${digits.slice(0, 2)}****${digits.slice(-2)}` : "********";
+  return `${digits.slice(0, 4)}${"x".repeat(digits.length - 6)}${digits.slice(-2)}`;
+}
+
+export function formatCreditAlertDate(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (number) => String(number).padStart(2, "0");
+  return `${pad(date.getUTCDate())}-${pad(date.getUTCMonth() + 1)}-${date.getUTCFullYear()} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
+}
+
 export function validateAdminLedgerInput(input) {
   const type = input?.type;
   const amountUsdCents = parseUsdAmountToCents(input?.amount);
@@ -52,14 +65,20 @@ export function createAdminLedgerPresentation({
   actionId,
   type,
   amountUsdCents,
+  note = "",
   sourceUserId,
   sourceAccountNumber,
   destinationUserId,
   destinationAccountNumber,
-  adminUserId
+  adminUserId,
+  createdAt,
+  destinationBalanceUsdCents = null
 }) {
   const reference = actionId.replaceAll("-", "").slice(0, 8).toUpperCase();
   const amount = (amountUsdCents / 100).toFixed(2);
+  const currentBalance = Number.isSafeInteger(destinationBalanceUsdCents)
+    ? `, Current bal:GHS${(destinationBalanceUsdCents / 100).toFixed(2)}`
+    : "";
   const destinationLastFour = destinationAccountNumber.slice(-4);
   const creditDescription = type === "deposit"
     ? `Credit from GITB administrator · Ref ${reference}`
@@ -68,7 +87,13 @@ export function createAdminLedgerPresentation({
     ? [{
         userId: destinationUserId,
         title: "Account credited",
-        message: `Your in-app account was credited with USD $${amount} by the GITB administrator. Reference ${reference}. Internal ledger update only.`
+        message: [
+          "Credit Alert",
+          `Amount: GHS${amount}`,
+          `Acct Num: ${maskAccountNumber(destinationAccountNumber)}`,
+          `Date: ${formatCreditAlertDate(createdAt)}`,
+          "Narration: E-Transfer"
+        ].join(", ") + currentBalance
       }]
     : [
         {

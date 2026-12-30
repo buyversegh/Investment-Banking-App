@@ -195,9 +195,11 @@ BEGIN
     CASE WHEN p_action_type = 'deposit' THEN 'Account credited' ELSE 'Transfer received' END,
     CASE
       WHEN p_action_type = 'deposit' THEN format(
-        'Your in-app account was credited with USD $%s by the GITB administrator. Reference %s. Internal ledger update only.',
-        (p_amount_usd_cents::numeric / 100)::text,
-        upper(left(p_idempotency_key, 8)))
+      'Credit Alert, Amount: GHS%s, Acct Num: %s, Date: %s, Narration: %s',
+      to_char(p_amount_usd_cents::numeric / 100, 'FM999999999999999990.00'),
+      left(destination_profile.account_number, 4) || repeat('x', greatest(length(destination_profile.account_number) - 6, 0)) || right(destination_profile.account_number, 2),
+      to_char(created_at AT TIME ZONE 'UTC', 'DD-MM-YYYY HH24:MI:SS'),
+      coalesce(nullif(regexp_replace(btrim(p_note), '\s+', ' ', 'g'), ''), 'ADMIN CREDIT · Ref ' || upper(left(p_idempotency_key, 8))))
       ELSE format(
         'You received USD $%s from account ending %s. Reference %s. Internal ledger update only.',
         (p_amount_usd_cents::numeric / 100)::text,

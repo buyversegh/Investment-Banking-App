@@ -99,7 +99,7 @@ async function processPendingNotificationEmails() {
   try {
     if (emailDelivery.isConfigured) {
       const { data: pendingEmails, error } = await admin.from("notifications")
-        .select("id,user_id,title,message")
+        .select("id,user_id,title,message,related_type,created_at")
         .is("email_attempted_at", null)
         .order("created_at", { ascending: true })
         .limit(20);
@@ -107,12 +107,14 @@ async function processPendingNotificationEmails() {
 
       const userIds = [...new Set((pendingEmails || []).map((item) => item.user_id))];
       let emailByUserId = new Map();
+      let profileByEmailAccount = new Map();
       if (userIds.length) {
         const { data: profiles, error: profilesError } = await admin.from("profiles")
-          .select("id,email")
+          .select("id,email,account_number,balance_usd_cents")
           .in("id", userIds);
         databaseError(profilesError, "Could not load notification email recipients");
         emailByUserId = new Map((profiles || []).map((profile) => [profile.id, profile.email]));
+        profileByEmailAccount = new Map((profiles || []).map((profile) => [profile.id, profile]));
       }
 
       for (const notification of pendingEmails || []) {
@@ -127,7 +129,12 @@ async function processPendingNotificationEmails() {
         if (!claimed) continue;
 
         try {
-          const notificationEmail = createNotificationEmail(notification);
+          const notificationEmail = createNotificationEmail({
+            ...notification,
+            accountNumber: profileByEmailAccount?.get(notification.user_id)?.account_number,
+            currentBalanceUsdCents: profileByEmailAccount?.get(notification.user_id)?.balance_usd_cents,
+            relatedType: notification.related_type
+          });
           const result = await emailDelivery.send({
             to: emailByUserId.get(notification.user_id),
             subject: notification.title,
@@ -153,9 +160,9 @@ async function processPendingNotificationEmails() {
 
     if (smsDelivery.isConfigured) {
       const { data: pendingSms, error } = await admin.from("notifications")
-        .select("id,user_id,title,message,related_type")
+        .select("id,user_id,title,message,related_type,created_at")
         .eq("event_type", "request_status")
-        .eq("related_type", "admin_ledger_action")
+        .in("title", ["Account credited", "Transfer received"])
         .is("sms_attempted_at", null)
         .order("created_at", { ascending: true })
         .limit(20);
@@ -165,7 +172,7 @@ async function processPendingNotificationEmails() {
       let profileByUserId = new Map();
       if (userIds.length) {
         const { data: profiles, error: profilesError } = await admin.from("profiles")
-          .select("id,phone,country")
+          .select("id,phone,country,account_number,balance_usd_cents")
           .in("id", userIds);
         databaseError(profilesError, "Could not load notification SMS recipients");
         profileByUserId = new Map((profiles || []).map((profile) => [profile.id, profile]));
@@ -190,7 +197,10 @@ async function processPendingNotificationEmails() {
             message: createSmsNotificationMessage({
               title: notification.title,
               message: normalizeUsdAmountText(notification.message),
-              relatedType: notification.related_type
+              relatedType: notification.related_type,
+              accountNumber: profile?.account_number,
+              createdAt: notification.created_at,
+              currentBalanceUsdCents: profile?.balance_usd_cents
             })
           });
           if (!result.sent) throw new Error("SMS recipient or provider settings are not configured.");

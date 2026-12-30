@@ -29,10 +29,11 @@ BEGIN
     END,
     CASE
       WHEN NEW.action_type = 'deposit' THEN format(
-        'You credited USD $%s to account ending %s. Reference %s. Internal ledger update only.',
-        amount,
-        right(NEW.destination_account_number, 4),
-        reference
+        'Credit Alert, Amount: GHS%s, Acct Num: %s, Date: %s, Narration: %s',
+        to_char(amount::numeric, 'FM999999999999999990.00'),
+        left(NEW.destination_account_number, 4) || repeat('x', greatest(length(NEW.destination_account_number) - 6, 0)) || right(NEW.destination_account_number, 2),
+        to_char(NEW.created_at AT TIME ZONE 'UTC', 'DD-MM-YYYY HH24:MI:SS'),
+        coalesce(nullif(regexp_replace(btrim(coalesce(NEW.note, '')), '\s+', ' ', 'g'), ''), 'ADMIN CREDIT · Ref ' || reference)
       )
       ELSE format(
         'You transferred USD $%s from account ending %s to account ending %s. Reference %s. Internal ledger update only.',

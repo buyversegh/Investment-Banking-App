@@ -15,8 +15,53 @@ export function cleanEmailText(text) {
     .trim();
 }
 
-export function createNotificationEmail({ message }) {
+export function createNotificationEmail({ title, message, accountNumber, createdAt, narration, relatedType, currentBalanceUsdCents }) {
   const isLedgerUpdate = /Internal ledger update only|GITB administrator/i.test(String(message || ""));
+  const creditAlert = String(message || "").trim();
+  if (/^Credit Alert\b/i.test(creditAlert)) {
+    const amountMatch = creditAlert.match(/(?:Amount:\s*)(?:GHS|USD)\s*([0-9]+(?:\.[0-9]+)?)/i);
+    const accountMatch = creditAlert.match(/Acct Num:\s*([A-Za-z0-9*]+)/i);
+    const dateMatch = creditAlert.match(/Date:\s*([0-9]{2}-[0-9]{2}-[0-9]{4}\s+[0-9]{2}:[0-9]{2}:[0-9]{2})/i);
+    const balanceMatch = creditAlert.match(/Current bal:(?:USD|GHS)\s*([0-9]+(?:\.[0-9]+)?)/i);
+    const balance = Number.isSafeInteger(currentBalanceUsdCents)
+      ? (currentBalanceUsdCents / 100).toFixed(2)
+      : balanceMatch?.[1];
+    const fields = [
+      "Credit Alert",
+      `Amount: GHS${amountMatch?.[1] || "0.00"}`,
+      `Acct Num: ${accountMatch?.[1] || "********"}`,
+      `Date: ${dateMatch?.[1] || ""}`,
+      "Narration: E-Transfer",
+      ...(balance ? [`Current bal:GHS${balance}`] : [])
+    ].filter((field) => !/^Date:\s*$/.test(field));
+    return { text: cleanEmailText(fields.join(", ")) };
+  }
+  if (relatedType === "admin_ledger_action" && /^Account credited$/i.test(title) && String(accountNumber || "").trim()) {
+    const normalizedMessage = String(message || "");
+    const amountMatch = normalizedMessage.match(/(?:USD \$|GHS)([0-9]+(?:\.[0-9]+)?)/i);
+    const referenceMatch = normalizedMessage.match(/Reference ([A-Z0-9]+)/i);
+    const digits = String(accountNumber || "").replace(/\D/g, "");
+    const masked = digits.length >= 6
+      ? `${digits.slice(0, 4)}${"x".repeat(digits.length - 6)}${digits.slice(-2)}`
+      : "********";
+    const date = createdAt ? new Date(createdAt) : new Date();
+    const pad = (number) => String(number).padStart(2, "0");
+    const dateText = Number.isNaN(date.getTime())
+      ? ""
+      : `${pad(date.getUTCDate())}-${pad(date.getUTCMonth() + 1)}-${date.getUTCFullYear()} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
+    const narrationText = String(narration || "").replace(/\s+/g, " ").trim();
+    const fields = [
+      "Credit Alert",
+      `Amount: GHS${amountMatch?.[1] || "0.00"}`,
+      `Acct Num: ${masked}`,
+      `Date: ${dateText}`
+    ];
+    fields.push("Narration: E-Transfer");
+    if (Number.isSafeInteger(currentBalanceUsdCents)) {
+      fields.push(`Current bal:GHS${(currentBalanceUsdCents / 100).toFixed(2)}`);
+    }
+    return { text: cleanEmailText(fields.join(", ")) };
+  }
   const emailMessage = String(message || "")
     .replace(/\s+by (?:the )?GITB administrator\b/gi, "")
     .replace(/\s*Internal ledger update only\.?/gi, "");

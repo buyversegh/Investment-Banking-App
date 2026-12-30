@@ -36,6 +36,23 @@ test("formats USD notification amounts to cents without floating-point zeros", (
   );
 });
 
+test("formats administrator credit alerts as credit alert email text", () => {
+  const notificationEmail = createNotificationEmail({
+    title: "Account credited",
+    message: "Your in-app account was credited with USD $18.00 by the GITB administrator. Reference A7AD7F21. Internal ledger update only.",
+    relatedType: "admin_ledger_action",
+    accountNumber: "210000000017",
+    createdAt: "2026-12-21T16:50:05.000Z",
+    narration: "INSTANT TRANSFER IFO Gift",
+    currentBalanceUsdCents: 19045
+  });
+
+  assert.equal(
+    notificationEmail.text,
+    "Credit Alert, Amount: GHS18.00, Acct Num: 2100xxxxxx17, Date: 21-12-2026 16:50:05, Narration: E-Transfer, Current bal:GHS190.45"
+  );
+});
+
 test("sends a plain-text notification email with normalized amount and reference", async () => {
   const notificationEmail = createNotificationEmail({
     title: "Account credited",
