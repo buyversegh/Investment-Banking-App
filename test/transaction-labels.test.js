@@ -49,7 +49,7 @@ test("formats administrator credit alerts as credit alert email text", () => {
 
   assert.equal(
     notificationEmail.text,
-    "Credit Alert, Amount: GHS18.00, Acct Num: 2100xxxxxx17, Date: 21-12-2026 16:50:05, Narration: E-Transfer, Current bal:GHS190.45"
+    "Credit Alert, Amount: USD $18.00, Acct Num: 2100xxxxxx17, Date: 21-12-2026 16:50:05, Narration: E-Transfer, Current bal:USD $190.45"
   );
 });
 

@@ -22,9 +22,12 @@ export function validateFinancialRequest(requestType, input, user) {
   if (!requestAmount) {
     return { error: "Enter an amount of at least 1 with no more than 2 decimal places." };
   }
-  const common = { amount: requestAmount, currency: user.currency };
 
   if (requestType === "transfer") {
+    const currency = input.currency === undefined ? user.currency : input.currency;
+    if (currency !== "USD" && currency !== "GHS") {
+      return { error: "Choose USD or GHS for this transfer." };
+    }
     const recipientAccountNumber = text(input.recipient, 12, 12);
     const recipientName = text(input.recipientName, 2, 100);
     const note = typeof input.note === "string" ? input.note.trim() : "";
@@ -34,9 +37,10 @@ export function validateFinancialRequest(requestType, input, user) {
     if (recipientAccountNumber === user.accountNumber) {
       return { error: "Choose an account other than your own." };
     }
-    return { details: { ...common, recipientAccountNumber, recipientName, note } };
+    return { details: { amount: requestAmount, currency, recipientAccountNumber, recipientName, note } };
   }
 
+  const common = { amount: requestAmount, currency: user.currency };
   if (requestType === "deposit") {
     if (!DEPOSIT_METHODS.has(input.method)) return { error: "Choose a valid deposit method." };
     return { details: { ...common, method: input.method } };

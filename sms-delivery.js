@@ -34,34 +34,35 @@ export function createSmsNotificationMessage({ title, message, relatedType, acco
   const creditAlertMatch = normalizedMessage.match(/Credit Alert[\s\S]*$/i);
   if (creditAlertMatch) {
     const alert = creditAlertMatch[0].replace(/\s+/g, " ").trim();
-    const amountMatch = alert.match(/(?:Amount:\s*)(?:GHS|USD)\s*([0-9]+(?:\.[0-9]+)?)/i);
+    const amountMatch = alert.match(/Amount:\s*(USD\s*\$?|GHS)\s*([0-9]+(?:\.[0-9]+)?)/i);
     const accountMatch = alert.match(/Acct Num:\s*([A-Za-z0-9*]+)/i);
     const dateMatch = alert.match(/Date:\s*([0-9]{2}-[0-9]{2}-[0-9]{4}\s+[0-9]{2}:[0-9]{2}:[0-9]{2})/i);
-    const balanceMatch = alert.match(/Current bal:(?:USD|GHS)\s*([0-9]+(?:\.[0-9]+)?)/i);
+    const balanceMatch = alert.match(/Current bal:(?:USD\s*\$?|GHS)\s*([0-9]+(?:\.[0-9]+)?)/i);
     const balance = Number.isSafeInteger(currentBalanceUsdCents)
       ? (currentBalanceUsdCents / 100).toFixed(2)
       : balanceMatch?.[1];
+    const amountCurrency = amountMatch?.[1].toUpperCase().startsWith("USD") ? "USD $" : "GHS";
     return [
       "Credit Alert",
-      `Amount: GHS${amountMatch?.[1] || "0.00"}`,
+      `Amount: ${amountCurrency}${amountMatch?.[2] || "0.00"}`,
       `Acct Num: ${accountMatch?.[1] || maskSmsAccountNumber(accountNumber)}`,
       `Date: ${dateMatch?.[1] || formatSmsCreditDate(createdAt)}`,
       "Narration: E-Transfer",
-      ...(balance ? [`Current bal:GHS${balance}`] : [])
+      ...(balance ? [`Current bal:USD $${balance}`] : [])
     ].join(", ");
   }
   if (relatedType === "admin_ledger_action" && /^Account credited$/i.test(title) && String(accountNumber || "").trim()) {
-    const amountMatch = normalizedMessage.match(/(?:USD \$|GHS)([0-9]+(?:\.[0-9]+)?)/i);
+    const amountMatch = normalizedMessage.match(/(USD\s*\$?|GHS)([0-9]+(?:\.[0-9]+)?)/i);
     const referenceMatch = normalizedMessage.match(/Reference ([A-Z0-9]+)/i);
     const fields = [
       "Credit Alert",
-      `Amount: GHS${amountMatch?.[1] || "0.00"}`,
+      `Amount: ${amountMatch?.[1]?.toUpperCase().startsWith("USD") ? "USD $" : "GHS"}${amountMatch?.[2] || "0.00"}`,
       `Acct Num: ${maskSmsAccountNumber(accountNumber)}`,
       `Date: ${formatSmsCreditDate(createdAt)}`
     ];
     fields.push("Narration: E-Transfer");
     if (Number.isSafeInteger(currentBalanceUsdCents)) {
-      fields.push(`Current bal:GHS${(currentBalanceUsdCents / 100).toFixed(2)}`);
+      fields.push(`Current bal:USD $${(currentBalanceUsdCents / 100).toFixed(2)}`);
     }
     return fields.join(", ");
   }

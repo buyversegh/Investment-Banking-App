@@ -14,7 +14,7 @@ import { validateAdminCustomerUpdate } from "./admin-account-management.js";
 import { transferAmountToUsdCents } from "./customer-transfers.js";
 import { canCancelFinancialRequest, validateFinancialRequest } from "./financial-requests.js";
 import { createPasswordResetToken, hashPasswordResetToken, PASSWORD_RESET_TOKEN_TTL_MS } from "./password-reset.js";
-import { validateAdminLedgerInput } from "./admin-ledger.js";
+import { adminAmountToUsdCents, validateAdminLedgerInput } from "./admin-ledger.js";
 import { validateSupportAttachments } from "./support-attachments.js";
 import { getUsdGhsRate, registerExchangeRateRoute } from "./exchange-rates.js";
 import { validateWithdrawalAttempt } from "./withdrawals.js";
@@ -1090,6 +1090,22 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
     return;
   }
   const action = validation.action;
+  let exchangeRate = null;
+  if (action.currency === "GHS") {
+    try {
+      const quote = await getUsdGhsRate();
+      exchangeRate = quote.rate;
+    } catch (error) {
+      console.error("Could not retrieve the reference rate for an administrator ledger action.", { message: error.message });
+      res.status(502).json({ error: "The current USD/GHS reference rate is unavailable. Try again later." });
+      return;
+    }
+  }
+  const amountUsdCents = adminAmountToUsdCents(action.amount, action.currency, exchangeRate);
+  if (amountUsdCents === null) {
+    res.status(400).json({ error: "Enter a valid amount in the selected currency." });
+    return;
+  }
   let source = null;
   if (action.sourceAccountNumber) {
     const { data, error } = await admin.from("profiles")
@@ -1114,7 +1130,7 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
     p_action_type: action.type,
     p_source_user_id: source?.id || null,
     p_destination_user_id: destination.id,
-    p_amount_usd_cents: action.amountUsdCents,
+    p_amount_usd_cents: amountUsdCents,
     p_note: action.note,
     p_idempotency_key: idempotencyKey,
     p_debit_transaction_id: source ? randomUUID() : null,
@@ -1157,6 +1173,26 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
       return;
     }
     databaseError(ledgerError, "Could not apply the internal ledger action");
+  }
+  const amountLabel = action.currency === "USD" ? `USD $${action.amount}` : `GHS${action.amount}`;
+  const reference = idempotencyKey.slice(0, 8).toUpperCase();
+  const notificationMessages = action.type === "deposit"
+    ? {
+        "Account credited": `Credit Alert, Amount: ${amountLabel}`,
+        "Administrator deposit recorded": `Credit Alert, Amount: ${amountLabel}`
+      }
+    : {
+        "Transfer sent": `${amountLabel} was transferred to account ending ${destination.account_number.slice(-4)}. Reference ${reference}. Internal ledger update only.`,
+        "Transfer received": `You received ${amountLabel} from account ending ${source.account_number.slice(-4)}. Reference ${reference}. Internal ledger update only.`,
+        "Administrator transfer recorded": `You transferred ${amountLabel} from account ending ${source.account_number.slice(-4)} to account ending ${destination.account_number.slice(-4)}. Reference ${reference}. Internal ledger update only.`
+      };
+  for (const [title, message] of Object.entries(notificationMessages)) {
+    const { error: notificationError } = await admin.from("notifications")
+      .update({ message })
+      .eq("related_type", "admin_ledger_action")
+      .in("related_id", [idempotencyKey, actionId])
+      .eq("title", title);
+    databaseError(notificationError, "Could not update administrator ledger notification currency");
   }
   res.json({ ok: true, actionId, emailConfigured: emailDelivery.isConfigured });
   void processPendingNotificationEmails().catch((emailError) => {

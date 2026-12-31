@@ -19,26 +19,27 @@ export function createNotificationEmail({ title, message, accountNumber, created
   const isLedgerUpdate = /Internal ledger update only|GITB administrator/i.test(String(message || ""));
   const creditAlert = String(message || "").trim();
   if (/^Credit Alert\b/i.test(creditAlert)) {
-    const amountMatch = creditAlert.match(/(?:Amount:\s*)(?:GHS|USD)\s*([0-9]+(?:\.[0-9]+)?)/i);
+    const amountMatch = creditAlert.match(/Amount:\s*(USD\s*\$?|GHS)\s*([0-9]+(?:\.[0-9]+)?)/i);
     const accountMatch = creditAlert.match(/Acct Num:\s*([A-Za-z0-9*]+)/i);
     const dateMatch = creditAlert.match(/Date:\s*([0-9]{2}-[0-9]{2}-[0-9]{4}\s+[0-9]{2}:[0-9]{2}:[0-9]{2})/i);
-    const balanceMatch = creditAlert.match(/Current bal:(?:USD|GHS)\s*([0-9]+(?:\.[0-9]+)?)/i);
+    const balanceMatch = creditAlert.match(/Current bal:(?:USD\s*\$?|GHS)\s*([0-9]+(?:\.[0-9]+)?)/i);
     const balance = Number.isSafeInteger(currentBalanceUsdCents)
       ? (currentBalanceUsdCents / 100).toFixed(2)
       : balanceMatch?.[1];
+    const amountCurrency = amountMatch?.[1].toUpperCase().startsWith("USD") ? "USD $" : "GHS";
     const fields = [
       "Credit Alert",
-      `Amount: GHS${amountMatch?.[1] || "0.00"}`,
+      `Amount: ${amountCurrency}${amountMatch?.[2] || "0.00"}`,
       `Acct Num: ${accountMatch?.[1] || "********"}`,
       `Date: ${dateMatch?.[1] || ""}`,
       "Narration: E-Transfer",
-      ...(balance ? [`Current bal:GHS${balance}`] : [])
+      ...(balance ? [`Current bal:USD $${balance}`] : [])
     ].filter((field) => !/^Date:\s*$/.test(field));
     return { text: cleanEmailText(fields.join(", ")) };
   }
   if (relatedType === "admin_ledger_action" && /^Account credited$/i.test(title) && String(accountNumber || "").trim()) {
     const normalizedMessage = String(message || "");
-    const amountMatch = normalizedMessage.match(/(?:USD \$|GHS)([0-9]+(?:\.[0-9]+)?)/i);
+    const amountMatch = normalizedMessage.match(/(USD\s*\$?|GHS)([0-9]+(?:\.[0-9]+)?)/i);
     const referenceMatch = normalizedMessage.match(/Reference ([A-Z0-9]+)/i);
     const digits = String(accountNumber || "").replace(/\D/g, "");
     const masked = digits.length >= 6
@@ -52,13 +53,13 @@ export function createNotificationEmail({ title, message, accountNumber, created
     const narrationText = String(narration || "").replace(/\s+/g, " ").trim();
     const fields = [
       "Credit Alert",
-      `Amount: GHS${amountMatch?.[1] || "0.00"}`,
+      `Amount: ${amountMatch?.[1]?.toUpperCase().startsWith("USD") ? "USD $" : "GHS"}${amountMatch?.[2] || "0.00"}`,
       `Acct Num: ${masked}`,
       `Date: ${dateText}`
     ];
     fields.push("Narration: E-Transfer");
     if (Number.isSafeInteger(currentBalanceUsdCents)) {
-      fields.push(`Current bal:GHS${(currentBalanceUsdCents / 100).toFixed(2)}`);
+      fields.push(`Current bal:USD $${(currentBalanceUsdCents / 100).toFixed(2)}`);
     }
     return { text: cleanEmailText(fields.join(", ")) };
   }

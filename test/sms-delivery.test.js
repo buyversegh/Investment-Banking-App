@@ -73,7 +73,7 @@ test("formats administrator credits as credit alerts", () => {
       narration: "INSTANT TRANSFER IFO Gift",
       currentBalanceUsdCents: 19045
     }),
-    "Credit Alert, Amount: GHS76.00, Acct Num: 2100xxxxxx17, Date: 21-12-2026 16:50:05, Narration: E-Transfer, Current bal:GHS190.45"
+    "Credit Alert, Amount: USD $76.00, Acct Num: 2100xxxxxx17, Date: 21-12-2026 16:50:05, Narration: E-Transfer, Current bal:USD $190.45"
   );
 });
 
@@ -87,7 +87,18 @@ test("removes admin attribution and legacy prefixes from credit alert SMS", () =
       createdAt: "2026-12-23T11:48:01.000Z",
       currentBalanceUsdCents: 19045
     }),
-    "Credit Alert, Amount: GHS25.00, Acct Num: 1001xxxxxx82, Date: 23-12-2026 11:48:01, Narration: E-Transfer, Current bal:GHS190.45"
+    "Credit Alert, Amount: GHS25.00, Acct Num: 1001xxxxxx82, Date: 23-12-2026 11:48:01, Narration: E-Transfer, Current bal:USD $190.45"
+  );
+});
+
+test("keeps the selected currency in customer transfer credit alert SMS", () => {
+  assert.equal(
+    createSmsNotificationMessage({
+      title: "Transfer received",
+      message: "Credit Alert, Amount: GHS100.00, Acct Num: 1000xxxxxx02, Date: 16-12-2026 12:00:00, Narration: E-Transfer, Current bal:USD $20.00",
+      relatedType: "financial_request"
+    }),
+    "Credit Alert, Amount: GHS100.00, Acct Num: 1000xxxxxx02, Date: 16-12-2026 12:00:00, Narration: E-Transfer, Current bal:USD $20.00"
   );
 });
 

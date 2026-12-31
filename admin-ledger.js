@@ -7,6 +7,27 @@ export function parseUsdAmountToCents(value) {
   return Number(cents);
 }
 
+function formatAmountCents(amountCents) {
+  const cents = BigInt(amountCents);
+  return `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`;
+}
+
+export function adminAmountToUsdCents(amount, currency, usdGhsRate) {
+  const enteredCents = parseUsdAmountToCents(amount);
+  if (enteredCents === null) return null;
+  if (currency === "USD") return enteredCents;
+  if (currency !== "GHS" || !Number.isFinite(usdGhsRate) || usdGhsRate <= 0) return null;
+
+  const rateParts = String(usdGhsRate).match(/^(\d+)(?:\.(\d+))?$/);
+  if (!rateParts) return null;
+  const fraction = rateParts[2] || "";
+  const rateUnits = BigInt(`${rateParts[1]}${fraction}`);
+  if (rateUnits <= 0n) return null;
+  const rateScale = 10n ** BigInt(fraction.length);
+  const usdCents = (BigInt(enteredCents) * rateScale + rateUnits / 2n) / rateUnits;
+  return usdCents > 0n && usdCents <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(usdCents) : null;
+}
+
 export function maskAccountNumber(accountNumber) {
   const digits = String(accountNumber || "").replace(/\D/g, "");
   if (digits.length < 6) return digits ? `${digits.slice(0, 2)}****${digits.slice(-2)}` : "********";
@@ -22,7 +43,11 @@ export function formatCreditAlertDate(value = new Date()) {
 
 export function validateAdminLedgerInput(input) {
   const type = input?.type;
-  const amountUsdCents = parseUsdAmountToCents(input?.amount);
+  const amountCents = parseUsdAmountToCents(input?.amount);
+  const currency = input?.currency === undefined ? "USD" : input.currency;
+  const amount = amountCents !== null
+    ? formatAmountCents(amountCents)
+    : "";
   const note = typeof input?.note === "string" ? input.note.trim() : "";
   const sourceAccountNumber = typeof input?.sourceAccountNumber === "string"
     ? input.sourceAccountNumber.trim()
@@ -34,8 +59,11 @@ export function validateAdminLedgerInput(input) {
   if (type !== "deposit" && type !== "transfer") {
     return { error: "Choose a deposit or transfer operation." };
   }
-  if (amountUsdCents === null) {
-    return { error: "Enter a positive USD amount with no more than two decimal places." };
+  if (amountCents === null) {
+    return { error: "Enter a positive amount with no more than two decimal places." };
+  }
+  if (currency !== "USD" && currency !== "GHS") {
+    return { error: "Choose USD or GHS for this ledger action." };
   }
   if (!/^\d{12}$/.test(destinationAccountNumber)) {
     return { error: "Enter a valid 12-digit destination account number." };
@@ -53,7 +81,9 @@ export function validateAdminLedgerInput(input) {
   return {
     action: {
       type,
-      amountUsdCents,
+      amount,
+      amountCents,
+      currency,
       note,
       sourceAccountNumber: type === "transfer" ? sourceAccountNumber : null,
       destinationAccountNumber
@@ -65,6 +95,8 @@ export function createAdminLedgerPresentation({
   actionId,
   type,
   amountUsdCents,
+  amount = formatAmountCents(amountUsdCents),
+  currency = "USD",
   note = "",
   sourceUserId,
   sourceAccountNumber,
@@ -75,9 +107,9 @@ export function createAdminLedgerPresentation({
   destinationBalanceUsdCents = null
 }) {
   const reference = actionId.replaceAll("-", "").slice(0, 8).toUpperCase();
-  const amount = (amountUsdCents / 100).toFixed(2);
+  const formattedAmount = currency === "USD" ? `USD $${amount}` : `GHS${amount}`;
   const currentBalance = Number.isSafeInteger(destinationBalanceUsdCents)
-    ? `, Current bal:GHS${(destinationBalanceUsdCents / 100).toFixed(2)}`
+    ? `, Current bal:USD $${(destinationBalanceUsdCents / 100).toFixed(2)}`
     : "";
   const destinationLastFour = destinationAccountNumber.slice(-4);
   const creditDescription = type === "deposit"
@@ -89,7 +121,7 @@ export function createAdminLedgerPresentation({
         title: "Account credited",
         message: [
           "Credit Alert",
-          `Amount: GHS${amount}`,
+          `Amount: ${formattedAmount}`,
           `Acct Num: ${maskAccountNumber(destinationAccountNumber)}`,
           `Date: ${formatCreditAlertDate(createdAt)}`,
           "Narration: E-Transfer"
@@ -99,12 +131,12 @@ export function createAdminLedgerPresentation({
         {
           userId: sourceUserId,
           title: "Transfer sent",
-          message: `USD $${amount} was transferred to account ending ${destinationLastFour}. Reference ${reference}. Internal ledger update only.`
+          message: `${formattedAmount} was transferred to account ending ${destinationLastFour}. Reference ${reference}. Internal ledger update only.`
         },
         {
           userId: destinationUserId,
           title: "Transfer received",
-          message: `You received USD $${amount} from account ending ${sourceAccountNumber.slice(-4)}. Reference ${reference}. Internal ledger update only.`
+          message: `You received ${formattedAmount} from account ending ${sourceAccountNumber.slice(-4)}. Reference ${reference}. Internal ledger update only.`
         }
       ];
   if (adminUserId && adminUserId !== sourceUserId && adminUserId !== destinationUserId) {
@@ -112,8 +144,8 @@ export function createAdminLedgerPresentation({
       userId: adminUserId,
       title: type === "deposit" ? "Administrator deposit recorded" : "Administrator transfer recorded",
       message: type === "deposit"
-        ? `You credited USD $${amount} to account ending ${destinationLastFour}. Reference ${reference}. Internal ledger update only.`
-        : `You transferred USD $${amount} from account ending ${sourceAccountNumber.slice(-4)} to account ending ${destinationLastFour}. Reference ${reference}. Internal ledger update only.`
+        ? `You credited ${formattedAmount} to account ending ${destinationLastFour}. Reference ${reference}. Internal ledger update only.`
+        : `You transferred ${formattedAmount} from account ending ${sourceAccountNumber.slice(-4)} to account ending ${destinationLastFour}. Reference ${reference}. Internal ledger update only.`
     });
   }
 

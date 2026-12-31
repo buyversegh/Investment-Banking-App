@@ -106,11 +106,40 @@ test("completes one transfer atomically for both accounts and histories", () => 
       "SELECT title, message FROM notifications WHERE user_id = 'recipient'"
     ).get();
     assert.equal(received.title, "Transfer received");
-    assert.match(received.message, /^Credit Alert, Amount: GHS50\.00,/);
+    assert.match(received.message, /^Credit Alert, Amount: USD \$50\.00,/);
     assert.match(received.message, /Acct Num: 1000xxxxxx02/);
     assert.match(received.message, /Date: 16-12-2026 12:00:00/);
     assert.match(received.message, /Narration: E-Transfer/);
-    assert.match(received.message, /Current bal:GHS60\.00/);
+    assert.match(received.message, /Current bal:USD \$60\.00/);
+  } finally {
+    database.close();
+  }
+});
+
+test("keeps the selected GHS amount in customer transfer notifications", () => {
+  const database = createDatabase();
+  try {
+    const options = transferOptions({
+      amountUsdCents: 1000,
+      details: {
+        ...transferOptions().details,
+        amount: "100.00",
+        currency: "GHS",
+        amountUsdCents: 1000,
+        exchangeRate: 10
+      }
+    });
+    applySqliteCustomerTransfer(database, options);
+
+    const senderMessage = database.prepare(
+      "SELECT message FROM notifications WHERE user_id = 'sender'"
+    ).get().message;
+    const recipientMessage = database.prepare(
+      "SELECT message FROM notifications WHERE user_id = 'recipient'"
+    ).get().message;
+    assert.match(senderMessage, /^GHS100\.00 was sent/);
+    assert.match(recipientMessage, /^Credit Alert, Amount: GHS100\.00,/);
+    assert.match(recipientMessage, /Current bal:USD \$20\.00/);
   } finally {
     database.close();
   }

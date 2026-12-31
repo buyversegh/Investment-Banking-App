@@ -57,6 +57,12 @@ function formatUsdAmount(amountUsdCents) {
   return (amountUsdCents / 100).toFixed(2);
 }
 
+function formatTransferAmount(amount, currency) {
+  const [whole, fraction = ""] = String(amount).split(".");
+  const formattedAmount = `${whole}.${fraction.padEnd(2, "0").slice(0, 2)}`;
+  return currency === "USD" ? `USD $${formattedAmount}` : `GHS${formattedAmount}`;
+}
+
 function maskCustomerAccountNumber(accountNumber) {
   const digits = String(accountNumber || "").replace(/\D/g, "");
   if (digits.length < 6) return digits ? `${digits.slice(0, 2)}****${digits.slice(-2)}` : "********";
@@ -186,7 +192,7 @@ export function applySqliteCustomerTransfer(database, {
       createId(),
       sender.id,
       "Transfer sent",
-      `${details.amount} ${details.currency} was sent to account ending ${recipientLastFour}. Your in-app balance was updated. Reference ${reference}.`,
+      `${formatTransferAmount(details.amount, details.currency)} was sent to account ending ${recipientLastFour}. Your in-app balance was updated. Reference ${reference}.`,
       requestId,
       createdAt
     );
@@ -196,11 +202,11 @@ export function applySqliteCustomerTransfer(database, {
       "Transfer received",
       [
         "Credit Alert",
-        `Amount: GHS${formatUsdAmount(amountUsdCents)}`,
+        `Amount: ${formatTransferAmount(details.amount, details.currency)}`,
         `Acct Num: ${maskCustomerAccountNumber(recipient.account_number)}`,
         `Date: ${formatCustomerCreditDate(createdAt)}`,
         "Narration: E-Transfer"
-      ].join(", ") + `, Current bal:GHS${(recipientBalanceUsdCents / 100).toFixed(2)}`,
+      ].join(", ") + `, Current bal:USD $${formatUsdAmount(recipientBalanceUsdCents)}`,
       requestId,
       createdAt
     );

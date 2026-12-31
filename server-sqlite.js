@@ -16,7 +16,11 @@ import { applySqliteCustomerTransfer, CustomerTransferError, transferAmountToUsd
 import { validateFinancialRequest } from "./financial-requests.js";
 import { validateWithdrawalAttempt } from "./withdrawals.js";
 import { createPasswordResetToken, hashPasswordResetToken, PASSWORD_RESET_TOKEN_TTL_MS } from "./password-reset.js";
-import { createAdminLedgerPresentation, validateAdminLedgerInput } from "./admin-ledger.js";
+import {
+  adminAmountToUsdCents,
+  createAdminLedgerPresentation,
+  validateAdminLedgerInput
+} from "./admin-ledger.js";
 import { validateSupportAttachments } from "./support-attachments.js";
 import { getUsdGhsRate, registerExchangeRateRoute } from "./exchange-rates.js";
 import {
@@ -1012,7 +1016,7 @@ app.delete("/api/admin/accounts/:userId", requireAuth, requireAdmin, (req, res) 
   res.json({ ok: true });
 });
 
-app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requireAdmin, (req, res) => {
+app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requireAdmin, async (req, res) => {
   const validation = validateAdminLedgerInput(req.body);
   const idempotencyKey = typeof req.body.idempotencyKey === "string" ? req.body.idempotencyKey : "";
   if (validation.error) {
@@ -1024,6 +1028,22 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
     return;
   }
   const action = validation.action;
+  let exchangeRate = null;
+  if (action.currency === "GHS") {
+    try {
+      const quote = await getUsdGhsRate();
+      exchangeRate = quote.rate;
+    } catch (error) {
+      console.error("Could not retrieve the reference rate for an administrator ledger action.", { message: error.message });
+      res.status(502).json({ error: "The current USD/GHS reference rate is unavailable. Try again later." });
+      return;
+    }
+  }
+  const amountUsdCents = adminAmountToUsdCents(action.amount, action.currency, exchangeRate);
+  if (amountUsdCents === null) {
+    res.status(400).json({ error: "Enter a valid amount in the selected currency." });
+    return;
+  }
   const source = action.sourceAccountNumber
     ? database.prepare("SELECT id, account_number, balance_usd_cents FROM users WHERE account_number = ?").get(action.sourceAccountNumber)
     : null;
@@ -1040,7 +1060,9 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
   const presentation = createAdminLedgerPresentation({
     actionId,
     type: action.type,
-    amountUsdCents: action.amountUsdCents,
+    amountUsdCents,
+    amount: action.amount,
+    currency: action.currency,
     note: action.note,
     sourceUserId: source?.id || null,
     sourceAccountNumber: source?.account_number || null,
@@ -1048,7 +1070,7 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
     destinationAccountNumber: destination.account_number,
     adminUserId: req.user.id,
     createdAt: now,
-    destinationBalanceUsdCents: destination.balance_usd_cents + action.amountUsdCents
+    destinationBalanceUsdCents: destination.balance_usd_cents + amountUsdCents
   });
   database.exec("BEGIN IMMEDIATE");
   try {
@@ -1062,7 +1084,7 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
         && existing.action_type === action.type
         && existing.source_user_id === (source?.id || null)
         && existing.destination_user_id === destination.id
-        && existing.amount_usd_cents === action.amountUsdCents
+        && existing.amount_usd_cents === amountUsdCents
         && existing.note === action.note;
       database.exec("ROLLBACK");
       if (!matches) {
@@ -1081,7 +1103,7 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
       res.status(404).json({ error: "The destination account could not be found." });
       return;
     }
-    if (currentDestination.balance_usd_cents > Number.MAX_SAFE_INTEGER - action.amountUsdCents) {
+    if (currentDestination.balance_usd_cents > Number.MAX_SAFE_INTEGER - amountUsdCents) {
       database.exec("ROLLBACK");
       res.status(409).json({ error: "This action would exceed the supported account balance limit." });
       return;
@@ -1095,16 +1117,16 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
         res.status(404).json({ error: "The source account could not be found." });
         return;
       }
-      if (currentSource.balance_usd_cents < action.amountUsdCents) {
+      if (currentSource.balance_usd_cents < amountUsdCents) {
         database.exec("ROLLBACK");
         res.status(409).json({ error: "The source account has insufficient balance for this transfer." });
         return;
       }
       database.prepare("UPDATE users SET balance_usd_cents = balance_usd_cents - ? WHERE id = ?")
-        .run(action.amountUsdCents, source.id);
+        .run(amountUsdCents, source.id);
     }
     database.prepare("UPDATE users SET balance_usd_cents = balance_usd_cents + ? WHERE id = ?")
-      .run(action.amountUsdCents, destination.id);
+      .run(amountUsdCents, destination.id);
 
     if (source) {
       database.prepare(
@@ -1114,7 +1136,7 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
         randomUUID(),
         source.id,
         presentation.debitDescription,
-        action.amountUsdCents,
+        amountUsdCents,
         now
       );
     }
@@ -1125,7 +1147,7 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
       randomUUID(),
       destination.id,
       presentation.creditDescription,
-      action.amountUsdCents,
+      amountUsdCents,
       now
     );
     database.prepare(
@@ -1144,7 +1166,7 @@ app.post("/api/admin/ledger", rateLimit(20, 15 * 60 * 1000), requireAuth, requir
       source?.account_number || null,
       destination.id,
       destination.account_number,
-      action.amountUsdCents,
+      amountUsdCents,
       action.note,
       now
     );
