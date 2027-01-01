@@ -23,6 +23,7 @@ import {
 } from "./admin-ledger.js";
 import { validateSupportAttachments } from "./support-attachments.js";
 import { getUsdGhsRate, registerExchangeRateRoute } from "./exchange-rates.js";
+import { getNotificationUsdGhsRate } from "./notification-currency.js";
 import {
   migrateCompletedFinancialRequestsSchema,
   migrateAccountManagementSchema,
@@ -355,6 +356,7 @@ async function processPendingNotificationEmails() {
         )
        ORDER BY notifications.created_at ASC LIMIT 20`
     ).all(emailDelivery.isConfigured ? 1 : 0, smsDelivery.isConfigured ? 1 : 0);
+    const usdGhsRate = await getNotificationUsdGhsRate(pending);
 
     for (const notification of pending) {
       if (emailDelivery.isConfigured && !notification.email_attempted_at) {
@@ -366,7 +368,8 @@ async function processPendingNotificationEmails() {
           const notificationEmail = createNotificationEmail({
             ...notification,
             accountNumber: notification.account_number,
-            currentBalanceUsdCents: notification.balance_usd_cents
+            currentBalanceUsdCents: notification.balance_usd_cents,
+            usdGhsRate
           });
           const result = await emailDelivery.send({
             to: notification.email,
@@ -401,7 +404,8 @@ async function processPendingNotificationEmails() {
               relatedType: notification.related_type,
               accountNumber: notification.account_number,
               createdAt: notification.created_at,
-              currentBalanceUsdCents: notification.balance_usd_cents
+              currentBalanceUsdCents: notification.balance_usd_cents,
+              usdGhsRate
             })
           });
           if (!result.sent) throw new Error("SMS recipient or provider settings are not configured.");

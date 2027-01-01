@@ -1,3 +1,5 @@
+import { formatCreditAlertBalance } from "./notification-currency.js";
+
 const NALO_SMS_ENDPOINT = "https://sms.nalosolutions.com/smsbackend/clientapi";
 
 export function normalizeSmsDestination(phone, country = "") {
@@ -28,7 +30,7 @@ export function formatSmsCreditDate(value = new Date()) {
   return `${pad(date.getUTCDate())}-${pad(date.getUTCMonth() + 1)}-${date.getUTCFullYear()} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
 }
 
-export function createSmsNotificationMessage({ title, message, relatedType, accountNumber, createdAt, narration, currentBalanceUsdCents }) {
+export function createSmsNotificationMessage({ title, message, relatedType, accountNumber, createdAt, narration, currentBalanceUsdCents, usdGhsRate }) {
   const rawMessage = String(message || "").trim();
   const normalizedMessage = rawMessage.replace(/\s*Internal ledger update only\.?/gi, "").trim();
   const creditAlertMatch = normalizedMessage.match(/Credit Alert[\s\S]*$/i);
@@ -37,18 +39,21 @@ export function createSmsNotificationMessage({ title, message, relatedType, acco
     const amountMatch = alert.match(/Amount:\s*(USD\s*\$?|GHS)\s*([0-9]+(?:\.[0-9]+)?)/i);
     const accountMatch = alert.match(/Acct Num:\s*([A-Za-z0-9*]+)/i);
     const dateMatch = alert.match(/Date:\s*([0-9]{2}-[0-9]{2}-[0-9]{4}\s+[0-9]{2}:[0-9]{2}:[0-9]{2})/i);
-    const balanceMatch = alert.match(/Current bal:(?:USD\s*\$?|GHS)\s*([0-9]+(?:\.[0-9]+)?)/i);
-    const balance = Number.isSafeInteger(currentBalanceUsdCents)
-      ? (currentBalanceUsdCents / 100).toFixed(2)
-      : balanceMatch?.[1];
+    const balanceMatch = alert.match(/Current bal:(USD\s*\$?|GHS)\s*([0-9]+(?:\.[0-9]+)?)/i);
     const amountCurrency = amountMatch?.[1].toUpperCase().startsWith("USD") ? "USD $" : "GHS";
+    const balance = formatCreditAlertBalance(
+      currentBalanceUsdCents,
+      balanceMatch,
+      amountCurrency.startsWith("USD") ? "USD" : "GHS",
+      usdGhsRate
+    );
     return [
       "Credit Alert",
       `Amount: ${amountCurrency}${amountMatch?.[2] || "0.00"}`,
       `Acct Num: ${accountMatch?.[1] || maskSmsAccountNumber(accountNumber)}`,
       `Date: ${dateMatch?.[1] || formatSmsCreditDate(createdAt)}`,
       "Narration: E-Transfer",
-      ...(balance ? [`Current bal:USD $${balance}`] : [])
+      ...(balance ? [balance] : [])
     ].join(", ");
   }
   if (relatedType === "admin_ledger_action" && /^Account credited$/i.test(title) && String(accountNumber || "").trim()) {
@@ -61,9 +66,13 @@ export function createSmsNotificationMessage({ title, message, relatedType, acco
       `Date: ${formatSmsCreditDate(createdAt)}`
     ];
     fields.push("Narration: E-Transfer");
-    if (Number.isSafeInteger(currentBalanceUsdCents)) {
-      fields.push(`Current bal:USD $${(currentBalanceUsdCents / 100).toFixed(2)}`);
-    }
+    const balance = formatCreditAlertBalance(
+      currentBalanceUsdCents,
+      null,
+      amountMatch?.[1]?.toUpperCase().startsWith("USD") ? "USD" : "GHS",
+      usdGhsRate
+    );
+    if (balance) fields.push(balance);
     return fields.join(", ");
   }
   const formattedMessage = relatedType === "admin_ledger_action"

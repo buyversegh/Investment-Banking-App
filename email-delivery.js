@@ -1,4 +1,5 @@
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
+import { formatCreditAlertBalance } from "./notification-currency.js";
 
 export function normalizeUsdAmountText(text) {
   return String(text || "").replace(
@@ -15,25 +16,28 @@ export function cleanEmailText(text) {
     .trim();
 }
 
-export function createNotificationEmail({ title, message, accountNumber, createdAt, narration, relatedType, currentBalanceUsdCents }) {
+export function createNotificationEmail({ title, message, accountNumber, createdAt, narration, relatedType, currentBalanceUsdCents, usdGhsRate }) {
   const isLedgerUpdate = /Internal ledger update only|GITB administrator/i.test(String(message || ""));
   const creditAlert = String(message || "").trim();
   if (/^Credit Alert\b/i.test(creditAlert)) {
     const amountMatch = creditAlert.match(/Amount:\s*(USD\s*\$?|GHS)\s*([0-9]+(?:\.[0-9]+)?)/i);
     const accountMatch = creditAlert.match(/Acct Num:\s*([A-Za-z0-9*]+)/i);
     const dateMatch = creditAlert.match(/Date:\s*([0-9]{2}-[0-9]{2}-[0-9]{4}\s+[0-9]{2}:[0-9]{2}:[0-9]{2})/i);
-    const balanceMatch = creditAlert.match(/Current bal:(?:USD\s*\$?|GHS)\s*([0-9]+(?:\.[0-9]+)?)/i);
-    const balance = Number.isSafeInteger(currentBalanceUsdCents)
-      ? (currentBalanceUsdCents / 100).toFixed(2)
-      : balanceMatch?.[1];
+    const balanceMatch = creditAlert.match(/Current bal:(USD\s*\$?|GHS)\s*([0-9]+(?:\.[0-9]+)?)/i);
     const amountCurrency = amountMatch?.[1].toUpperCase().startsWith("USD") ? "USD $" : "GHS";
+    const balance = formatCreditAlertBalance(
+      currentBalanceUsdCents,
+      balanceMatch,
+      amountCurrency.startsWith("USD") ? "USD" : "GHS",
+      usdGhsRate
+    );
     const fields = [
       "Credit Alert",
       `Amount: ${amountCurrency}${amountMatch?.[2] || "0.00"}`,
       `Acct Num: ${accountMatch?.[1] || "********"}`,
       `Date: ${dateMatch?.[1] || ""}`,
       "Narration: E-Transfer",
-      ...(balance ? [`Current bal:USD $${balance}`] : [])
+      ...(balance ? [balance] : [])
     ].filter((field) => !/^Date:\s*$/.test(field));
     return { text: cleanEmailText(fields.join(", ")) };
   }
@@ -58,9 +62,13 @@ export function createNotificationEmail({ title, message, accountNumber, created
       `Date: ${dateText}`
     ];
     fields.push("Narration: E-Transfer");
-    if (Number.isSafeInteger(currentBalanceUsdCents)) {
-      fields.push(`Current bal:USD $${(currentBalanceUsdCents / 100).toFixed(2)}`);
-    }
+    const balance = formatCreditAlertBalance(
+      currentBalanceUsdCents,
+      null,
+      amountMatch?.[1]?.toUpperCase().startsWith("USD") ? "USD" : "GHS",
+      usdGhsRate
+    );
+    if (balance) fields.push(balance);
     return { text: cleanEmailText(fields.join(", ")) };
   }
   const emailMessage = String(message || "")

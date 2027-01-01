@@ -102,6 +102,39 @@ test("keeps the selected currency in customer transfer credit alert SMS", () => 
   );
 });
 
+test("shows GHS-equivalent balances for GHS credits without changing USD alerts", () => {
+  const common = {
+    title: "Transfer received",
+    relatedType: "financial_request",
+    currentBalanceUsdCents: 2000,
+    usdGhsRate: 10
+  };
+  const ghsAlert = createSmsNotificationMessage({
+    ...common,
+    message: "Credit Alert, Amount: GHS100.00, Acct Num: 1000xxxxxx02, Date: 16-12-2026 12:00:00"
+  });
+  const usdAlert = createSmsNotificationMessage({
+    ...common,
+    message: "Credit Alert, Amount: USD $10.00, Acct Num: 1000xxxxxx02, Date: 16-12-2026 12:00:00"
+  });
+
+  assert.match(ghsAlert, /Amount: GHS100\.00/);
+  assert.match(ghsAlert, /Current bal:~GHS200\.00/);
+  assert.match(usdAlert, /Amount: USD \$10\.00/);
+  assert.match(usdAlert, /Current bal:USD \$20\.00/);
+});
+
+test("keeps the USD balance in SMS when the GHS reference rate is unavailable", () => {
+  const message = createSmsNotificationMessage({
+    title: "Transfer received",
+    message: "Credit Alert, Amount: GHS100.00, Acct Num: 1000xxxxxx02, Date: 16-12-2026 12:00:00",
+    relatedType: "financial_request",
+    currentBalanceUsdCents: 2000
+  });
+
+  assert.match(message, /Current bal:USD \$20\.00/);
+});
+
 test("marks existing notifications as ineligible for SMS backfill", () => {
   const database = new DatabaseSync(":memory:");
   try {

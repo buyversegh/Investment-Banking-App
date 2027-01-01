@@ -17,6 +17,7 @@ import { createPasswordResetToken, hashPasswordResetToken, PASSWORD_RESET_TOKEN_
 import { adminAmountToUsdCents, validateAdminLedgerInput } from "./admin-ledger.js";
 import { validateSupportAttachments } from "./support-attachments.js";
 import { getUsdGhsRate, registerExchangeRateRoute } from "./exchange-rates.js";
+import { getNotificationUsdGhsRate } from "./notification-currency.js";
 import { validateWithdrawalAttempt } from "./withdrawals.js";
 
 const supabaseUrl = process.env.SUPABASE_URL;
@@ -117,6 +118,7 @@ async function processPendingNotificationEmails() {
         profileByEmailAccount = new Map((profiles || []).map((profile) => [profile.id, profile]));
       }
 
+      const usdGhsRate = await getNotificationUsdGhsRate(pendingEmails || []);
       for (const notification of pendingEmails || []) {
         const attemptedAt = new Date().toISOString();
         const { data: claimed, error: claimError } = await admin.from("notifications")
@@ -133,6 +135,7 @@ async function processPendingNotificationEmails() {
             ...notification,
             accountNumber: profileByEmailAccount?.get(notification.user_id)?.account_number,
             currentBalanceUsdCents: profileByEmailAccount?.get(notification.user_id)?.balance_usd_cents,
+            usdGhsRate,
             relatedType: notification.related_type
           });
           const result = await emailDelivery.send({
@@ -178,6 +181,7 @@ async function processPendingNotificationEmails() {
         profileByUserId = new Map((profiles || []).map((profile) => [profile.id, profile]));
       }
 
+      const usdGhsRate = await getNotificationUsdGhsRate(pendingSms || []);
       for (const notification of pendingSms || []) {
         const attemptedAt = new Date().toISOString();
         const { data: claimed, error: claimError } = await admin.from("notifications")
@@ -200,7 +204,8 @@ async function processPendingNotificationEmails() {
               relatedType: notification.related_type,
               accountNumber: profile?.account_number,
               createdAt: notification.created_at,
-              currentBalanceUsdCents: profile?.balance_usd_cents
+              currentBalanceUsdCents: profile?.balance_usd_cents,
+              usdGhsRate
             })
           });
           if (!result.sent) throw new Error("SMS recipient or provider settings are not configured.");
